@@ -1,0 +1,8 @@
+build/
+runtime/
+*.ini
+*.exe
+*.dll
+*.zip
+*.wav
+*.bin

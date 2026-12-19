@@ -1,0 +1,63 @@
+#pragma once
+#include <windows.h>
+#include <string>
+#include <vector>
+
+// Snapshot the native target on start. Refuse to type after a focus change.
+struct Target {
+    HWND window = GetForegroundWindow();
+    DWORD pid = 0;
+    DWORD thread = GetWindowThreadProcessId(window, &pid);
+    GUITHREADINFO info{};
+
+    Target() {
+        info.cbSize = sizeof info;
+        if (!thread || !GetGUIThreadInfo(thread, &info)) window = nullptr;
+    }
+    bool accepts() const {
+        if (!window || !info.hwndFocus || info.hwndMenuOwner || info.hwndMoveSize) return false;
+        wchar_t cls[64]{};
+        GetClassNameW(info.hwndFocus, cls, 64);
+        return (_wcsicmp(cls, L"Edit") && _wcsnicmp(cls, L"RichEdit", 8)) ||
+               !(GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD);
+    }
+    bool type(const std::wstring& value) const {
+        if (value.empty() || value.size() > 8192) return false;
+        std::vector<INPUT> events;
+        events.reserve(value.size() * 2);
+        for (auto ch : value) {
+            if (ch < 32 || ch == 127) continue;
+            INPUT e{};
+            e.type = INPUT_KEYBOARD;
+            e.ki.wScan = ch;
+            e.ki.dwFlags = KEYEVENTF_UNICODE;
+            events.push_back(e);
+            e.ki.dwFlags |= KEYEVENTF_KEYUP;
+            events.push_back(e);
+        }
+        Target now;
+        if (events.empty() || !now.accepts() || now.window != window || now.pid != pid ||
+            now.thread != thread || now.info.hwndFocus != info.hwndFocus)
+            return false;
+        for (int vk : {VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN})
+            if (GetAsyncKeyState(vk) & 0x8000) return false;
+        return SendInput(UINT(events.size()), events.data(), sizeof(INPUT)) == events.size();
+    }
+};
+
+inline bool copyText(HWND owner, const std::wstring& text) {
+    const auto bytes = (text.size() + 1) * sizeof(wchar_t);
+    auto mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!mem) return false;
+    if (auto ptr = GlobalLock(mem)) {
+        memcpy(ptr, text.c_str(), bytes);
+        GlobalUnlock(mem);
+        if (OpenClipboard(owner)) {
+            bool ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mem);
+            CloseClipboard();
+            if (ok) return true;
+        }
+    }
+    GlobalFree(mem);
+    return false;
+}

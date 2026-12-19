@@ -1,0 +1,28 @@
+#pragma code_page(65001)
+#include <windows.h>
+101 ICON "solo.ico"
+102 ICON "recording.ico"
+103 ICON "transcribing.ico"
+104 ICON "unknown.ico"
+1 VERSIONINFO
+FILEVERSION 1,3,0,0
+PRODUCTVERSION 1,3,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "ProductName", "ImeSolo"
+            VALUE "FileDescription", "ImeSolo 离线听写"
+            VALUE "FileVersion", "1.3.0"
+            VALUE "OriginalFilename", "ImeSolo.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409,1200
+    END
+END
+
