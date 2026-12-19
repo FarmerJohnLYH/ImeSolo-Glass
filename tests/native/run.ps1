@@ -25,6 +25,7 @@ try {
     $info.expected=$Expected*$Repeats
     if(!('DictationDesktop' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'Desktop.cs')}
     $desk=New-Object DictationDesktop
+    $desk.checkOrb=($env:CHECK_ORB -eq '1' -and $env:USE_VENDOR -eq '1')
     $desk.OpenAudio()
     $profileDir=Join-Path $tmp 'profile'
     $user=Join-Path $profileDir 'User'
@@ -92,7 +93,10 @@ try {
         $desk.Dispose()
         $info.observations=$desk
     }
-    if($app -and !$app.HasExited){$app.Kill();$null=$app.WaitForExit(3000)}
+    if($app -and !$app.HasExited){
+        if($desk){$desk.CloseTestApp($app.Id)}
+        if(!$app.WaitForExit(2500)){$app.Kill();$null=$app.WaitForExit(3000)}
+    }
     if($ide -and !$ide.HasExited){
         $null=$ide.CloseMainWindow()
         if(!$ide.WaitForExit(4000)){$ide.Kill()}

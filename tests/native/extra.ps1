@@ -127,6 +127,7 @@ try {
     $info.expected=$Expected*$Repeats
     Add-ExtraDesktop
     $desk=New-Object ExtraDesktop
+    $desk.checkOrb=($env:CHECK_ORB -eq "1" -and $env:USE_VENDOR -eq "1")
     $desk.browser=$browser
     $desk.OpenAudio()
     $null=New-Item -ItemType Directory -Path $tmp
@@ -134,7 +135,7 @@ try {
     $doc=Join-Path $tmp ($token+'.txt')
     $exe=Join-Path $tmp 'ImeSolo.exe'
     Copy-Item -LiteralPath (Join-Path $PortableDir 'ImeSolo.exe') -Destination $exe
-    Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse
+    if(!$env:USE_VENDOR){Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse}
     $info.exeSHA256=(Get-FileHash -LiteralPath $exe).Hash
     $info.version=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
     Set-Content -LiteralPath (Join-Path $tmp 'ImeSolo.ini') -Value "[Keys]`r`nShortcut=369" -Encoding Ascii
@@ -182,6 +183,15 @@ window.addEventListener("load", () => { box.focus(); publish(); });
     $desk.PrepareReview($EditorExe,$token)
     Start-Sleep -Seconds 2
     if(![ExtraDesktop]::ForegroundIs($EditorExe,$token)){throw 'Editor lost foreground before dictation'}
+    if($env:USE_VENDOR){
+        $null=[VendorProbe]::Activate('{B722B5D7-0C4C-4933-A7B9-DF8C91F2C643}','{0C7479AF-F27F-488C-A46B-5BDA6BF43E50}')
+        Start-Sleep -Milliseconds 800
+        $info.tsf=[VendorProbe]::Active()
+        $info.layout=[VendorProbe]::Layout()
+        $info.runtime='installed'
+        Write-Host "TSF $($info.tsf) keyboard=$($info.layout)"
+        if($info.tsf -notmatch 'b722b5d7' -or $info.layout -ne '08040804'){throw 'IME inactive'}
+    }
     $desk.Run($doc,$Wav,$Repeats,$info.expected,$app.Id)
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
     $info.pass=$true
@@ -216,7 +226,11 @@ window.addEventListener("load", () => { box.focus(); publish(); });
         $desk.Dispose()
         $info.observations=$desk
     }
-    if($app -and !$app.HasExited){$app.Kill();$null=$app.WaitForExit(3000)}
+    if($app -and !$app.HasExited){
+        if($desk){$desk.CloseTestApp($app.Id)}
+        if(!$app.WaitForExit(2500)){$app.Kill();$null=$app.WaitForExit(3000)}
+    }
+
     if($ide -and !$ide.HasExited){
         $null=$ide.CloseMainWindow()
         if(!$ide.WaitForExit(4000)){$ide.Kill()}

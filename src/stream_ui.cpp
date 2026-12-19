@@ -6,6 +6,7 @@
 #include "input.hpp"
 #include "hotkeys.hpp"
 #include "local_icons.hpp"
+#include "orb.hpp"
 #include "delivery.hpp"
 #include "update.hpp"
 #include "polish.hpp"
@@ -34,6 +35,7 @@ class App {
     }
     Hotkeys keys;
     status::Icons icons;
+    StatusOrb orb;
     status::State current = status::State::Idle;
     std::wstring caption;
     Hud hud;
@@ -60,6 +62,7 @@ class App {
     void refresh(bool force = false) {
         using S = status::State;
         S next = !recording ? S::Idle : finishing ? S::Transcribing : S::Recording;
+        orb.setState(next);
         std::wstring name = status::label(next);
         if (force || next != current || caption != name) {
             current = next;
@@ -211,7 +214,7 @@ class App {
         switch (msg) {
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
-            if (recording && !finishing) hud.meter(int(wp));
+            if (recording && !finishing) {hud.meter(int(wp));orb.meter(int(wp));}
             return 0;
         case polish::completed:{
             auto j=ai.job;
@@ -264,6 +267,7 @@ class App {
             tray.uCallbackMessage = trayMessage;
             lstrcpyW(tray.szTip, L"ImeSolo");
             if (!Shell_NotifyIconW(NIM_ADD, &tray)) return -1;
+            orb.start();
             if (!keys.start(w)) {
                 hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
             }
@@ -328,6 +332,7 @@ class App {
         case WM_NCHITTEST:
             return HTTRANSPARENT;
         case WM_DESTROY:
+            orb.close();
             worker.end(true);
             if (escape) UnregisterHotKey(w, discard);
             keys.stop();

@@ -23,6 +23,7 @@ function Fetch($url,$name){
 Fetch 'https://huggingface.co/spaces/k2-fsa/automatic-speech-recognition/resolve/main/test_wavs/aishell2/ID0012W0162.wav' 'speech.wav'
 if((Get-FileHash speech.wav).Hash -ne 'aacdc76fc8b37bc2bdd1c05a4bfd42a5ac3333a53c06088abe9814fb1e5e0912'){throw 'WAV checksum'}
 if($env:CHECK_INSTALLED -eq '1'){
+    $env:CHECK_ORB='1'
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60

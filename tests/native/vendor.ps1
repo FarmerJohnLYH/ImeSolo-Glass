@@ -330,11 +330,21 @@ try {
     Capture-Vendor 'candidate'
     [VendorProbe]::Key($note.Id,32)
     Start-Sleep -Milliseconds 700
-    $state.note=[VendorProbe]::ReadNote($note.Id)
+    # The first composition can still be committing when the initial read returns.
+    $until=[DateTime]::UtcNow.AddSeconds(2)
+    do {
+        $state.note=[VendorProbe]::ReadNote($note.Id)
+        if($state.note -eq '你好' -or $state.note -notin @('你','')){break}
+        Start-Sleep -Milliseconds 80
+    } while([DateTime]::UtcNow -lt $until)
     $state.typed=($state.switched -and $state.note -eq '你好')
     Write-Host "VENDOR text=$($state.note) verified=$($state.typed)"
     $state.stage=if($state.typed){'pass'}else{'pinyin-unverified'}
     Capture-Vendor 'committed'
+    if($env:ORB_INTERACTION -eq '1'){
+        & "$PSScriptRoot/orb.ps1"
+        return
+    }
     & "$PSScriptRoot/words.ps1"
     if(!$env:USE_VENDOR -and !$InspectInstalled -and (Test-Path -LiteralPath "$PSScriptRoot/skin.ps1")){
         & "$PSScriptRoot/skin.ps1"
