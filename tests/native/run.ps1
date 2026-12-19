@@ -5,7 +5,7 @@ param(
  [Parameter(Mandatory)][string]$Wav,
  [Parameter(Mandatory)][string]$Expected,
  [Parameter(Mandatory)][string]$Report,
- [ValidateRange(2,5)][int]$Repeats=2
+ [ValidateRange(2,75)][int]$Repeats=2
 )
 $ErrorActionPreference='Stop'
 $Report=[IO.Path]::GetFullPath($Report)
@@ -18,7 +18,7 @@ try {
     if($env:OS -ne 'Windows_NT'){throw 'Native Windows required'}
     if((Get-Process ImeSolo -ErrorAction SilentlyContinue)){throw 'Use an isolated desktop with ImeSolo exited'}
     $EditorExe=(Resolve-Path -LiteralPath $EditorExe).Path
-    if((Split-Path $EditorExe -Leaf) -notin @('Code.exe','Kiro.exe')){throw 'Expected Code.exe or Kiro.exe'}
+    if((Split-Path $EditorExe -Leaf) -notin @('Code.exe','Kiro.exe','VSCodium.exe','Code - Insiders.exe')){throw 'Editor executable not supported'}
     $Wav=(Resolve-Path -LiteralPath $Wav).Path
     $info.editorVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo($EditorExe).ProductVersion
     $info.audioSHA256=(Get-FileHash -LiteralPath $Wav).Hash
