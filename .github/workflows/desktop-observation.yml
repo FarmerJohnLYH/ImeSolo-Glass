@@ -11,33 +11,232 @@ permissions:
 jobs:
   observe:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Collect desktop observations
+      - name: Official account page
+        shell: pwsh
+        run: |
+          try { ./tests/native/signin.ps1 } catch { Write-Warning "$($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: first-frame
+          path: first.png
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Prepare
+        shell: pwsh
+        run: |
+          if(Test-Path first.png){ "ACTIVE=yes" >> $env:GITHUB_ENV }
+      - name: Review 1
+        if: env.ACTIVE == 'yes'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          CASE_NAME: ${{ inputs.tag }}
         run: |
-          try {
-            $what=($env:CASE_NAME -split '-')[0]
-            gh release download v1.5.0 -p '*Full-Portable.zip' -O package.zip
-            if($LASTEXITCODE -or (Get-FileHash package.zip).Hash -ne 'b402b2bae8ddb6533ad7994d37aefdcc44efc801dacaaa9573bb4df8d335c75a'){throw 'Unexpected portable base'}
-            Remove-Item Env:GH_TOKEN
-            Expand-Archive package.zip .\pack
-            Copy-Item .\candidate.exe .\pack\ImeSolo\ImeSolo.exe -Force
-            Copy-Item .\theme.exe .\Glass.exe -Force
-            if($env:CASE_NAME.EndsWith('-virtual')){$env:IME_TEST_ZERO_SCAN='1'}
-            if($what -eq 'selfcheck'){ & ./extraqa/selfcheck.ps1 }
-            else { & ./tests/native/matrix.ps1 -Suite $what }
-          } catch { Write-Warning "Observation: $($_.Exception.Message) $($_.ScriptStackTrace)" }
+          try { ./tests/native/review-session.ps1 1 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: env.ACTIVE == 'yes'
         with:
-          name: desktop-observations
-          path: observations/
+          name: result-1
+          path: verified/1/
+          retention-days: 1
           if-no-files-found: warn
-          retention-days: 3
+      - name: Review 2
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 2 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-2
+          path: verified/2/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 3
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 3 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-3
+          path: verified/3/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 4
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 4 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-4
+          path: verified/4/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 5
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 5 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-5
+          path: verified/5/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 6
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 6 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-6
+          path: verified/6/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 7
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 7 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-7
+          path: verified/7/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 8
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 8 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-8
+          path: verified/8/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 9
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 9 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-9
+          path: verified/9/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 10
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 10 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-10
+          path: verified/10/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 11
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 11 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-11
+          path: verified/11/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 12
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 12 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-12
+          path: verified/12/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 13
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 13 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-13
+          path: verified/13/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 14
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 14 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-14
+          path: verified/14/
+          retention-days: 1
+          if-no-files-found: warn
+      - name: Review 15
+        if: env.ACTIVE == 'yes'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try { ./tests/native/review-session.ps1 15 } catch {Write-Warning "Review line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"}
+      - uses: actions/upload-artifact@v4
+        if: env.ACTIVE == 'yes'
+        with:
+          name: result-15
+          path: verified/15/
+          retention-days: 1
+          if-no-files-found: warn
