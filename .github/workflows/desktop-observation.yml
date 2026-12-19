@@ -31,7 +31,8 @@ jobs:
             Copy-Item .\candidate.exe .\pack\ImeSolo\ImeSolo.exe -Force
             Copy-Item .\theme.exe .\Glass.exe -Force
             if($env:CASE_NAME.EndsWith('-virtual')){$env:IME_TEST_ZERO_SCAN='1'}
-            & ./tests/native/matrix.ps1 -Suite $what
+            if($what -eq 'selfcheck'){ & ./extraqa/selfcheck.ps1 }
+            else { & ./tests/native/matrix.ps1 -Suite $what }
           } catch { Write-Warning "Observation: $($_.Exception.Message) $($_.ScriptStackTrace)" }
       - uses: actions/upload-artifact@v4
         if: always()

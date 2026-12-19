@@ -32,6 +32,7 @@ STAGES = ("01-position", "02-start", "03-partial", "04-stop", "05-final", "06-ca
 KEY_SHOTS = ("01-default", "02-listen", "03-alt-f2", "04-conflict", "05-reserved",
              "06-test", "07-received", "08-ctrl-shift-w", "09-reopen")
 PHRASE = "立法机关采纳了第二种意见。"
+BUNDLED = "413aed5891e5e0aa57a1ffcb6e73e9ed1b1d94603d095442c650ebf58542c05d"
 WAV = "aacdc76fc8b37bc2bdd1c05a4bfd42a5ac3333a53c06088abe9814fb1e5e0912"
 SETUP = "9ad30c26291b6b3fe2f1dbbf92af989378c5571fafd252ce5beff27e47f12038"
 RESOURCE = "db5403759566a793e72d661e38dd22bf976928179561d50fe8c4cb73d306af07"
@@ -164,6 +165,10 @@ def verify_trace(o, expected, suite):
     if suite == "long":
         require(any(t > 300000 and len(text) > len(expected) // 2 for t, text in updates),
                 "no continued streaming after five minutes")
+    if suite in ("two", "stress", "rapid"):
+        target = "你好" if integer(o, "dictationImeOpen") == 2 else "nihao "
+        typed = [e for t, e in entries if e.startswith("typed NIHAO: ") and clock["marker"] <= t <= clock["pass"]]
+        require(typed == ["typed NIHAO: A" + expected + "7" + target + "B"], "actual keyboard language after dictation")
     if suite in ("stress", "rapid"):
         flags(o, "stress")
         require(integer(o, "cancelCycles") == integer(o, "passThrough") == 10,
@@ -197,6 +202,7 @@ def dictation(folder, suite, name, d):
     require(PureWindowsPath(d["editor"]).stem.lower() == EXE.get(app, app).lower(), "wrong executable")
     require(d["runtime"] == "installed" and d["tsf"].lower() == TSF and d["layout"] == "08040804",
             "installed iFlyIME profile not active")
+    require(d.get("bundledEngine") == BUNDLED, "portable engine not verified in actual process")
     require(d["domain"] == "Windows WinMM VB-CABLE" and d["audioSHA256"].lower() == WAV and
             re.fullmatch("[0-9a-fA-F]{64}", d["exeSHA256"]), "audio fixture or executable metadata")
     expected = PHRASE * (68 if suite == "long" else 2)

@@ -156,7 +156,10 @@ window.addEventListener("load",()=>{
       if(tail)ok=tail.parentElement===box&&line.parentElement===box&&box.children.length===2&&tail.outerHTML===originalTail;
     }
     const ready=receivedEnd&&doc.hasFocus()&&doc.activeElement===box;
-    document.title=["TOKEN",blurCount,from,to,encodeURIComponent(value),armed?1:0,ok?1:0,"end",ready?"ready":"idle"].join("|");
+    // Percent-escaping every CJK character makes Firefox truncate the
+    // window caption before the selection flags. Encode delimiters only.
+    const serialized=value.replace(/[%|\s]/gu, c=>encodeURIComponent(c));
+    document.title=["TOKEN",blurCount,from,to,serialized,armed?1:0,ok?1:0,"end",ready?"ready":"idle"].join("|");
   }
   doc.addEventListener("keydown",e=>{
     if(!e.isTrusted||e.target!==box)return;

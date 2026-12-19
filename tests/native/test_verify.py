@@ -37,6 +37,7 @@ def synthetic_editor(app, english):
     events = ["0 position", "100 start", "1200 play", f"5200 autoSave A{verify.PHRASE}B",
               "10300 stop", "10900 final", f"11200 saved A{expected}B", "11300 marker",
               f"11700 marker A{expected}7B", "11800 pass"]
+    events.insert(-1, f"11750 typed NIHAO: A{expected}7" + ("nihao " if english else "你好") + "B")
     obs = dict(input="CABLE Output", output="CABLE Input", trace=events, orbFrames=frames,
                initialImeOpen=2, initialOrbLang=1, requestedEnglish=english, clickedEnglish=english,
                dictationImeOpen=language, phase="pass", failure=None, foregroundEvents=0, focusEvents=0,
@@ -44,7 +45,7 @@ def synthetic_editor(app, english):
                **enabled("started stopped beforeStop exact caret startOverlay stopOverlay "
                          "checkOrb orbRecording orbReset languageVerified"))
     return {"pass": True, "desktopInteractive": True, "editor": app + ".exe",
-            "runtime": "installed", "tsf": verify.TSF, "layout": "08040804",
+            "runtime": "installed", "bundledEngine": verify.BUNDLED, "tsf": verify.TSF, "layout": "08040804",
             "domain": "Windows WinMM VB-CABLE", "audioSHA256": verify.WAV,
             "exeSHA256": BUILD, "expected": expected, "observations": obs}
 
@@ -123,6 +124,21 @@ class ValidatorSelfTest(unittest.TestCase):
                     target = target[int(parent) if parent.isdigit() else parent]
                 target[int(key) if key.isdigit() else key] = bad
                 self.write("Code-en", data)
+                self.check(False)
+
+    def test_reject_wrong_typed_mode_or_external_engine(self):
+        self.seed()
+        for issue in ("wrongMode", "missingProof", "externalEngine"):
+            with self.subTest(issue=issue):
+                record = synthetic_editor("Code", False)
+                trace = record["observations"]["trace"]
+                if issue == "wrongMode":
+                    trace[-2] = trace[-2].replace("你好", "nihao ")
+                elif issue == "missingProof":
+                    del trace[-2]
+                else:
+                    record["bundledEngine"] = "ab" * 32
+                self.write("Code-zh", record)
                 self.check(False)
 
     def test_transient_focus_change_between_good_snapshots(self):

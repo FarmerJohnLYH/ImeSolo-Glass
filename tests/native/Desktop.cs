@@ -547,13 +547,13 @@ public sealed class DictationDesktop : IDisposable {
         caret=marker=="A"+expected+"7B";
         Check(caret,"caret not after inserted text");
         Capture("06-caret");
-        if(stress){
+        if(stress||Environment.GetEnvironmentVariable("CHECK_FINAL_LANGUAGE")=="1"){
             Check(GetForegroundWindow()==frame&&Caption(frame).Contains(title),"wrong target before language probe");
             foreach(byte key in new byte[]{78,73,72,65,79,32}){Chord(0,key,45);Delay(60);}
             Delay(850);
             string committed=Text();
             trace.Add(clock.ElapsedMilliseconds+" typed NIHAO: "+committed);
-            Check(committed=="A"+expected+"7"+(dictationImeOpen==2?"你好":"nihao ")+"B","actual input language after stress");
+            Check(committed=="A"+expected+"7"+(dictationImeOpen==2?"你好":"nihao ")+"B","actual input language after dictation");
             Check(MatchesLanguage(dictationImeOpen,OrbLang())&&ImeOpen()==dictationImeOpen,"mode drift after typing");
         }
         Check(beforeStop,"no partial prefix seen on disk during live audio");
