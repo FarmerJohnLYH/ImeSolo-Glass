@@ -183,15 +183,21 @@ def verify_trace(o, expected, suite):
             require(integer(o, "forcedModeChanges") == 1 and
                     f"test Shift during capture IME={3-o['dictationImeOpen']}" in o["trace"],
                     "Shift did not exercise a real IME mode change")
-            checks = [tuple(map(int, m)) for _, e in entries
-                      for m in re.findall(r"^cancel-check (\d+) mode=(\d+) label=(\d+) corrections=(\d+)$", e)]
-            target = o["dictationImeOpen"]
-            require([(n, m, label) for n, m, label, _ in checks] ==
-                    [(n, target, 3-target) for n in range(1, 11)], "missing or wrong cancel language evidence")
-            changes = [row[3] for row in checks]
-            require(changes[:4] == [0]*4 and changes[4] == 1 and
-                    all(0 <= b-a <= 1 for a, b in zip(changes, changes[1:])),
-                    "unexpected number of mode corrections")
+        checks = [tuple(map(int, m)) for _, e in entries
+                  for m in re.findall(r"^cancel-check (\d+) mode=(\d+) label=(\d+) corrections=(\d+)$", e)]
+        target = o["dictationImeOpen"]
+        require([(n, m, label) for n, m, label, _ in checks] ==
+                [(n, target, 3-target) for n in range(1, 11)], "missing or wrong cancel language evidence")
+        counts = [row[3] for row in checks]
+        require(counts == ([0]*10 if suite == "rapid" else [0]*4 + [1]*6),
+                "mode kept drifting after cancel")
+        # If the sixth cycle or a later keystroke makes the IME flip back,
+        # don't count a later automatic recovery as a clean run.
+        fifth = next(t for t, e in entries if e.startswith("cancel-check 5 "))
+        for t, event in entries:
+            m = re.fullmatch(r"mode=(\d+) label=(\d+)", event)
+            if t > fifth and m:
+                require((int(m[1]), int(m[2])) == (target, 3-target), "late mode drift")
     return updates[0][0], len(updates)
 
 

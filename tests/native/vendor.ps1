@@ -243,7 +243,7 @@ try {
         $state.stage='download'
         $url='https://ime-res-download.xfinfr.com/100IME/20261201/db49c6f9f7d7fcbb27ee44f4abc58113/iFlyIME_Setup_3.0.1756.exe'
         $exe=Join-Path $work 'iFlyIME_Setup_3.0.1756.exe'
-        & curl.exe -fsSL --retry 2 --proto '=https' --proto-redir '=https' --connect-timeout 25 --max-time 110 -o $exe $url
+        & curl.exe -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' --connect-timeout 25 --max-time 110 -o $exe $url
         if($LASTEXITCODE){throw "Official download failed ($LASTEXITCODE)"}
         $state.sha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
         if($state.sha256 -ne '9ad30c26291b6b3fe2f1dbbf92af989378c5571fafd252ce5beff27e47f12038'){throw 'Unexpected installer hash'}

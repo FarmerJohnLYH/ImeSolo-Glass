@@ -120,7 +120,11 @@ public sealed class DictationDesktop : IDisposable {
         var w=ImmGetDefaultIMEWnd(frame);
         if(w==IntPtr.Zero)return -1;
         UIntPtr result;
-        if(QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,80,out result)==IntPtr.Zero)return -2;
+        if(QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,80,out result)==IntPtr.Zero){
+            trace.Add("IME read timeout, retrying original window");
+            if(GetForegroundWindow()!=frame||ImmGetDefaultIMEWnd(frame)!=w||
+               QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,220,out result)==IntPtr.Zero)return -2;
+        }
         return unchecked((int)result.ToUInt64());
     }
     static bool MatchesLanguage(int mode,int label){

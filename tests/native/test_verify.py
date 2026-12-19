@@ -172,7 +172,8 @@ class ValidatorSelfTest(unittest.TestCase):
             editor = synthetic_editor(app, False)
             obs = editor["observations"]
             obs.update(stress=True, rapid=True, cancelCycles=10, passThrough=10, forcedModeChanges=0)
-            obs["trace"][1:1] = [f"{i} cycle {i}" for i in range(1, 11)]
+            obs["trace"][1:1] = [line for i in range(1, 11)
+                                for line in (f"{i} cycle {i}", f"{i} cancel-check {i} mode=2 label=1 corrections=0")]
             self.write(app, editor)
             for stage in verify.STAGES:
                 self.png(app + "-" + stage)
@@ -207,6 +208,14 @@ class ValidatorSelfTest(unittest.TestCase):
             obs[field] = old
 
         trace = obs["trace"]
+        for raw in ("6 mode=1 label=2", "6 mode=2 label=2"):
+            idx = trace.index("6 cycle 6")
+            obs["trace"] = trace[:idx] + [raw] + trace[idx:]
+            self.write("Kiro", editor)
+            self.check(False, "stress")
+        obs["trace"] = [x.replace("corrections=1", "corrections=2") if "cancel-check 10 " in x else x for x in trace]
+        self.write("Kiro", editor)
+        self.check(False, "stress")
         # Replay both regressions: stale glyph after cycle six, wrong typing
         # mode after cycle nine. A successful later sample never erases either.
         for n, mode, label in ((6, 2, 2), (9, 1, 2), (8, 1, 1)):
