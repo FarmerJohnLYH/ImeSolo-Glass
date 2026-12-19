@@ -1,0 +1,37 @@
+name: Desktop observations
+run-name: Native IME ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Observation identifier
+        required: true
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: windows-2022
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          CASE_NAME: ${{ inputs.tag }}
+        run: |
+          try {
+            $what=($env:CASE_NAME -split '-')[0]
+            $archive='portable/ImeSolo-1.6.0-Full-Portable.zip'
+            if((Get-FileHash $archive).Hash -ne 'fb46b7b94c8cf198f88d2f49907aa56b030688b88e420025d5ed6513709e06a6'){throw 'Unexpected archive'}
+            Expand-Archive $archive .\pack
+            Copy-Item .\pack\ImeSolo\Glass.exe .\Glass.exe
+            & ./tests/native/matrix.ps1 -Suite $what
+          }catch {Write-Warning "Observation: $($_.Exception.Message) $($_.ScriptStackTrace)"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-observations
+          path: observations/
+          if-no-files-found: warn
+          retention-days: 3
