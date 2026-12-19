@@ -42,15 +42,19 @@ function Add-WebDesktop {
 public sealed partial class WebDesktop {
     public int domStart=-1,domEnd=-1,blurCount=-1,domReads;
     public bool armed,structure;
-    // Firefox can publish the document title while its startup splash still
-    // owns keyboard input. Require the real field to process End before Run.
+    // A visible tab title does not imply that the editor owns keyboard input.
+    // Require End to reach the real field and stay there before Run.
     public static int WaitForInput(string exe,string token){
         var elapsed=Stopwatch.StartNew();
         while(elapsed.ElapsedMilliseconds<18000){
             Check(ForegroundIs(exe,token+"|"),"Firefox lost the local test document");
             try{Down(0x23);Thread.Sleep(30);}finally{Up(0x23);}
             Thread.Sleep(250);
-            if(ForegroundIs(exe,token+"|0|2|2|AB|0|1|end|ready"))return (int)elapsed.ElapsedMilliseconds;
+            string ready=token+"|0|2|2|AB|0|1|end|ready";
+            if(ForegroundIs(exe,ready)){
+                Thread.Sleep(350);
+                if(ForegroundIs(exe,ready))return (int)elapsed.ElapsedMilliseconds;
+            }
         }
         throw new Exception("Firefox startup blocked keyboard input before dictation");
     }
@@ -93,6 +97,7 @@ try {
     $doc=Join-Path $tmp ($token+'.html')
     $exe=Join-Path $tmp 'ImeSolo.exe'
     Copy-Item -LiteralPath (Join-Path $PortableDir 'ImeSolo.exe') -Destination $exe
+    Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse
     $info.exeSHA256=(Get-FileHash -LiteralPath $exe).Hash
     $info.version=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
     Set-Content -LiteralPath (Join-Path $tmp 'ImeSolo.ini') -Value "[Keys]`r`nShortcut=369" -Encoding Ascii
@@ -163,6 +168,13 @@ window.addEventListener("load",()=>{
   doc.addEventListener("selectionchange",publish);
   if(cm){cm.on("change",publish);cm.on("cursorActivity",publish);cm.focus();}
   else{box.spellcheck=false;box.focus();}
+  // Firefox may construct the tab before its first activation. This one-shot
+  // setup ends with the first trusted End. No refocusing during dictation.
+  if(mode==="Input"&&navigator.userAgent.includes("Firefox/")){
+    const activate=()=>{if(!receivedEnd&&!armed){box.focus();publish();}};
+    window.addEventListener("focus",activate,{once:true});
+    window.addEventListener("pageshow",activate,{once:true});
+  }
   publish();
 });
 </script>
@@ -172,7 +184,13 @@ window.addEventListener("load",()=>{
     $profileDir=Join-Path $tmp 'browser'
     $null=New-Item -ItemType Directory -Path $profileDir
     if($leaf -eq 'firefox.exe'){
+        # Use the installed Firefox binary in Mozilla's own automation mode.
+        # No persistent profile, consent flags, WebDriver commands or page
+        # interaction via a remote connection. Win32 still drives every key.
+        $info.browserMode='Firefox Marionette / disposable profile / native keyboard'
         $prefs=@'
+user_pref("marionette.port",0);
+user_pref("remote.prefs.recommended",true);
 user_pref("browser.shell.checkDefaultBrowser",false);
 user_pref("browser.startup.homepage_override.mstone","ignore");
 user_pref("browser.startup.page",0);
@@ -184,7 +202,7 @@ user_pref("browser.warnOnQuitShortcut",false);
 user_pref("datareporting.policy.dataSubmissionEnabled",false);
 '@
         [IO.File]::WriteAllText((Join-Path $profileDir 'user.js'),$prefs)
-        $argsList="-no-remote -profile `"$profileDir`" -new-window `"$url`""
+        $argsList="-no-remote -marionette -profile `"$profileDir`" -new-window `"$url`""
     }else{
         $argsList="--user-data-dir=`"$profileDir`" --no-first-run --no-default-browser-check --disable-gpu --new-window `"$url`""
     }
@@ -210,7 +228,11 @@ user_pref("datareporting.policy.dataSubmissionEnabled",false);
     $info.runtime='installed'
     if($info.tsf -notmatch 'b722b5d7' -or $info.layout -ne '08040804'){throw 'IME inactive'}
     if(![WebDesktop]::ForegroundIs($EditorExe,($token+'|'))){throw 'Browser lost foreground before dictation'}
+    if($leaf -eq 'firefox.exe' -and $Surface -eq 'Input'){
+        $info.keyboardImeReadyMs=[WebDesktop]::WaitForInput($EditorExe,$token)
+    }
     $desk.Run($doc,$Wav,$Repeats,$info.expected,$app.Id)
+    $info.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $tmp
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
     $info.pass=$true
 } catch {

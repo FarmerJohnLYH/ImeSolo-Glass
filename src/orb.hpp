@@ -21,6 +21,8 @@ class StatusOrb {
         HWND window{},focus{},toolbar{};
         DWORD thread{},process{};
         int mode{};
+        bool confirm=false;
+        DWORD injectedAt=0;
         bool same(HWND target)const{
             if(!mode||!focus||!window||toolbar!=target||window!=GetForegroundWindow())return false;
             GUITHREADINFO g{};g.cbSize=sizeof g;DWORD id=0;
@@ -30,7 +32,7 @@ class StatusOrb {
     } before;
     ULONGLONG settingsUntil=0,restoreUntil=0,settleUntil=0;
     State state=State::Idle,local=State::Idle;
-    int corrections=0;
+    int corrections=0,retries=0;
     HWND settingsWindow{},voice{};
     DWORD voicePid{};
     PTP_WORK audioCheck{};
@@ -189,22 +191,36 @@ class StatusOrb {
         // Escape/Alt is released. Sample the settled state in the timer.
         if(now<settleUntil)return;
         KillTimer(button,2);
-        // Wait for the stop chord to be released. Send a single paired mode
-        // key only if the same document still has a verified mismatch.
+        // The input context can ignore a mode change while processing Esc.
+        // Never retry across a real keystroke, a pointer move or a change
+        // of target. Both key events are always submitted as one batch.
+        LASTINPUTINFO input{sizeof input,0};
+        if(before.confirm&&(!GetLastInputInfo(&input)||input.dwTime!=before.injectedAt)){
+            before={};restoreUntil=0;return;
+        }
         for(int key=1;key<255;++key)if(GetAsyncKeyState(key)&0x8000)return;
         int current=readMode(before.window);
         if(!current)return;
         if(current!=before.mode&&before.same(bar)){
-            SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
+            if(before.confirm)SetPropW(button,L"ImeSolo.ModeRetries",HANDLE(INT_PTR(++retries)));
+            else SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
             // A toolbar click activates iFlyInput. IMC_SETOPENSTATUS changes
             // the reported flag without changing how iFlyIME handles typing.
             INPUT pair[2]{};
             for(auto& k:pair){
                 k.type=INPUT_KEYBOARD;
-                k.ki.wVk=VK_SHIFT;
+                k.ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
+                k.ki.dwFlags=KEYEVENTF_SCANCODE;
             }
-            pair[1].ki.dwFlags=KEYEVENTF_KEYUP;
-            if(SendInput(2,pair,sizeof(INPUT))==1)SendInput(1,&pair[1],sizeof(INPUT));
+            pair[1].ki.dwFlags|=KEYEVENTF_KEYUP;
+            UINT sent=SendInput(2,pair,sizeof(INPUT));
+            if(sent==1)SendInput(1,&pair[1],sizeof(INPUT));
+            if(sent==2&&!before.confirm&&GetLastInputInfo(&input)){
+                before.confirm=true;
+                before.injectedAt=input.dwTime;
+                scheduleModeCheck(105);
+                return;
+            }
         }
         before={};restoreUntil=0;
     }
@@ -218,7 +234,7 @@ class StatusOrb {
                 english=before.mode==1;
                 auto now=GetTickCount64();
                 restoreUntil=now+850;
-                scheduleModeCheck(240);
+                scheduleModeCheck(160);
             }else{
                 before={};restoreUntil=0;
             }
@@ -341,7 +357,7 @@ class StatusOrb {
             case WM_ENDSESSION:if(wp)self->restore();return 0;
             case WM_DESTROY:
                 KillTimer(w,1);KillTimer(w,2);self->restore();
-                RemovePropW(w,L"ImeSolo.StartMode");RemovePropW(w,L"ImeSolo.ModeCorrections");
+                RemovePropW(w,L"ImeSolo.ModeRetries");RemovePropW(w,L"ImeSolo.StartMode");RemovePropW(w,L"ImeSolo.ModeCorrections");
                 RemovePropW(w,L"ImeSolo.OrbLang");RemovePropW(w,L"ImeSolo.OrbState");
                 self->button=nullptr;return 0;
             }
