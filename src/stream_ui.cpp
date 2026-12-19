@@ -1,3 +1,4 @@
+#include "glass.hpp"
 #include "worker.hpp"
 #include "wav.hpp"
 #include <cstdio>
@@ -11,7 +12,7 @@
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { quick = 1, local, discard, copyLast, autoType, shortcuts, exitApp };
+enum { local = 2, discard, copyLast, autoType, shortcuts, exitApp };
 
 class App {
     Hotkeys keys;
@@ -26,7 +27,6 @@ class App {
     Live<Caret> live;
     std::wstring last;
 
-    std::wstring key(int id) const { return keys.label(id) + (keys.ready(id) ? L"" : L"（冲突）"); }
     void refresh(bool force = false) {
         using S = status::State;
         S next = !recording ? S::Idle : finishing ? S::Transcribing : S::Recording;
@@ -34,7 +34,7 @@ class App {
         if (force || next != current || caption != name) {
             current = next;
             caption = name;
-            auto tip = L"ImeSolo · " + caption + L"\n" + key(local) + L" 听写 · 右键设置";
+            auto tip = L"ImeSolo · " + caption + L"\n" + keys.label() + L" 听写 · 单击设置";
             lstrcpynW(tray.szTip, tip.c_str(), 128);
             tray.hIcon = icons.get(current);
             Shell_NotifyIconW(NIM_MODIFY, &tray);
@@ -42,7 +42,7 @@ class App {
 
     }
     void welcome() {
-        hud.show(L"ImeSolo", L"离线版 · 右键设置", key(local) + L" 开始或结束    " + key(quick) + L" 备用",
+        hud.show(L"ImeSolo", L"离线版 · 单击托盘设置", keys.label() + L" 开始或结束听写",
                  3400);
     }
     void notify(const std::wstring& s) { hud.show(L"ImeSolo", L"", s, 4200); }
@@ -51,9 +51,7 @@ class App {
         auto flags = recording ? MF_GRAYED : MF_ENABLED;
         AppendMenuW(m, MF_GRAYED, 0, caption.c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(m, MF_GRAYED, 0, (L"光标听写\t" + key(quick)).c_str());
-        AppendMenuW(m, finishing || !recording ? MF_GRAYED : MF_ENABLED, local,
-                    ((recording ? L"结束听写\t" : L"本地听写\t") + key(local)).c_str());
+        if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\\t"+keys.label()).c_str());
         AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
         AppendMenuW(m, flags | (insert ? MF_CHECKED : MF_UNCHECKED), autoType, L"光标处流式输入");
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
@@ -84,8 +82,6 @@ class App {
             if (!recording) notify(copied ? L"已复制上次离线结果" : L"剪贴板正忙，请重试");
             return;
         }
-        auto pressed = id;
-        if (id==quick) id=local;
         if (recording) {
             if (id == discard || (id == local && !finishing)) {
                 finishing = true;
@@ -97,17 +93,14 @@ class App {
         }
         if (id == shortcuts) {
             ShowWindow(hud.hwnd, SW_HIDE);
-            if (keys.show()) {
-                refresh(true);
-                welcome();
-            }
+            if (!keys.show()) notify(L"无法打开快捷键设置");
         } else if (id == local) {
             live = Live<Caret>{};
             live.active = insert && !trayStart && live.target.accepts();
-            worker.begin(hud.hwnd);
+            worker.begin(hud.hwnd,live.target.native);
             recording = true;
             escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
-            hud.listen(keys.label(pressed));
+            hud.listen(keys.label());
         }
     }
     void result(UINT msg, std::wstring s) {
@@ -115,15 +108,17 @@ class App {
             if (msg == Worker::draft && !worker.cancel && !s.empty()) live.apply(s);
             return;
         }
-        const bool failed = msg == Worker::error || worker.cancel || s.empty();
-        const bool applied = live.apply(failed ? std::wstring{} : s);
+        const bool failed = worker.cancel || s.empty();
+        bool applied = false;
+        if(msg!=Worker::error)applied=live.apply(failed ? std::wstring{} : s);
 
         recording = finishing = false;
         if (escape) UnregisterHotKey(hud.hwnd, discard);
         escape = false;
         if (failed && !applied && !live.shown.empty()) { notify(L"部分文字已输入，请核对原窗口"); return; }
         if (msg == Worker::error) {
-            notify(s);
+            last=worker.recovery.empty()?live.shown:worker.recovery;
+            notify(last.empty()?s:L"听写中断，右键托盘可复制已识别文字");
             return;
         }
         if (worker.cancel) {
@@ -136,7 +131,7 @@ class App {
         }
         last = std::move(s);
         if (applied) ShowWindow(hud.hwnd, SW_HIDE);
-        else notify(L"输入暂停，请核对原文。右键托盘可复制全文");
+        else notify(insert?L"输入暂停，请核对原文。右键托盘可复制全文":L"听写完成，右键托盘可复制全文");
     }
   public:
         LRESULT dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -153,6 +148,7 @@ class App {
             return 0;
         }
         switch (msg) {
+        case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
             if (recording && !finishing) hud.meter(int(wp));
             return 0;
@@ -167,9 +163,7 @@ class App {
             lstrcpyW(tray.szTip, L"ImeSolo");
             if (!Shell_NotifyIconW(NIM_ADD, &tray)) return -1;
             if (!keys.start(w)) {
-                std::wstring busy = keys.ready(quick) ? key(local) : key(quick);
-                if (!keys.ready(quick) && !keys.ready(local)) busy = L"两组按键均冲突";
-                hud.show(L"快捷键冲突", busy, L"右键托盘 → 快捷键设置与测试", 6000);
+                hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
             } else
                 welcome();
             refresh(true);
@@ -183,7 +177,7 @@ class App {
             return 0;
         }
         case trayMessage:
-            if (keys.editing()) return 0;
+            if (keys.editing()) {keys.show();return 0;}
             if (lp == WM_RBUTTONUP) {
                 refresh();
                 menu();
@@ -269,6 +263,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         MessageBoxW(nullptr, L"ImeSolo 已在运行。若是旧版，请先右击托盘图标退出，再启动离线版。", L"ImeSolo", MB_OK);
         return 0;
     }
+    glass::Startup graphics;
+    if(!graphics.token)return 2;
     App app;
     WNDCLASSW wc{};
     wc.lpfnWndProc = App::proc;
@@ -277,7 +273,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     if (!RegisterClassW(&wc) ||
-        !CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, className, L"ImeSolo", WS_POPUP,
+        !CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, className, L"ImeSolo", WS_POPUP,
                          0, 0, 1, 1, nullptr, nullptr, instance, &app)) {
         MessageBoxW(nullptr, L"无法创建托盘图标。", L"ImeSolo", MB_ICONERROR);
         return 1;

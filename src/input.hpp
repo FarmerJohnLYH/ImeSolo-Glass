@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <string>
 #include <vector>
+#include <algorithm>
 
 // Snapshot the native target on start. Refuse to type after a focus change.
 struct Target {
@@ -22,7 +23,16 @@ struct Target {
                !(GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD);
     }
     bool type(const std::wstring& value) const {
-        if (value.empty() || value.size() > 8192) return false;
+        if (value.empty())return false;
+        if (value.size()>256){
+            for(size_t offset=0;offset<value.size();){
+                size_t n=(std::min)(size_t(256),value.size()-offset);
+                if(offset+n<value.size()&&IS_HIGH_SURROGATE(value[offset+n-1]))--n;
+                if(!type(value.substr(offset,n)))return false;
+                offset+=n;
+            }
+            return true;
+        }
         std::vector<INPUT> events;
         events.reserve(value.size() * 2);
         for (auto ch : value) {

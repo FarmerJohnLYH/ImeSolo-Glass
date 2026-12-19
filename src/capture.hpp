@@ -7,7 +7,7 @@
 
 // Single consumer. The sink borrows each PCM block only until it returns.
 class Microphone {
-    static constexpr unsigned count = 24;
+    static constexpr unsigned count = 200; // 8 s, bounded even during a model flush
     struct Block {
         WAVEHDR header{};
         short samples[640]; // 40 ms at 16 kHz

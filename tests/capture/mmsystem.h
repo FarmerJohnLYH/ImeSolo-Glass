@@ -44,7 +44,7 @@ MMRESULT waveInAddBuffer(HWAVEIN d, WAVEHDR* h, unsigned sz) {
     return 0;
 }
 MMRESULT waveInStart(HWAVEIN d) {
-    assert(d == &openCount && q.size() == 24);
+    assert(d == &openCount && q.size() == 200);
     if (fail()) return 4;
     active = true;
     return 0;

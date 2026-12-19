@@ -4,7 +4,7 @@ void clean() {
     assert(q.empty() && !active && !openCount && !preparedCount && !eventCount);
 }
 int main() {
-    for (int i = 1; i <= 52; i++) {
+    for (int i = 1; i <= 404; i++) {
         failat = i;
         callno = 0;
         auto sink = [](const void*, unsigned) {};
@@ -62,5 +62,5 @@ int main() {
         m.start();
     }
     clean();
-    puts("52 simulated failures, exceptions, ring wrap, coalesced events, tail, restart, cancel OK");
+    puts("404 simulated failures, exceptions, ring wrap, coalesced events, tail, restart, cancel OK");
 }

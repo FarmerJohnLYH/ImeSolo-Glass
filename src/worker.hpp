@@ -15,6 +15,8 @@ struct Worker {
     HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::atomic<bool> quit{false}, cancel{false};
     std::thread thread;
+    bool revisable=false;
+    std::wstring recovery;
 
     // Only a wake-up crosses the window-message boundary. Coalesce stale
     // hypotheses while the user has the tray menu open.
@@ -47,6 +49,7 @@ struct Worker {
                 engine->begin();
                 send(started);
                 std::wstring last;
+                unsigned revision=engine->revision();
                 ULONGLONG lastMeter=0;
                 int peak=0,previous=-1;
                 auto consume = [&](const void* pcm, unsigned bytes) {
@@ -65,16 +68,18 @@ struct Worker {
                         previous=value; lastMeter=now; peak=0;
                     }
                     engine->feed(pcm,bytes);
-                    auto next=engine->preview();
+                    if(engine->revision()==revision)return;
+                    revision=engine->revision();
+                    // Only verified edit ranges may receive text that can still change.
+                    auto next=revisable ? engine->preview() : engine->stable();
                     if (next==last) return;
                     last=next;
                     send(draft,std::move(next));
                 };
                 HANDLE events[]{stop, mic.ready()};
-                auto since = GetTickCount64();
                 while (!cancel) {
                     auto result = WaitForMultipleObjects(2, events, FALSE, 4000);
-                    if (result == WAIT_OBJECT_0 || GetTickCount64() - since >= 180000) break;
+                    if (result == WAIT_OBJECT_0) break;
                     if (result != WAIT_OBJECT_0 + 1) throw std::runtime_error("麦克风无响应，请检查输入设备");
                     mic.drain(consume);
                 }
@@ -82,14 +87,16 @@ struct Worker {
                 if (cancel) engine->cancel();
                 send(done, cancel ? L"" : engine->finish());
             } catch (const std::exception& e) {
+                if(cache.model)recovery=cache.model->preview();
                 cache.release();
                 send(error, wide(e.what()));
             }
         }
     }
-    void begin(HWND window) {
+    void begin(HWND window,bool editable) {
         if (!start || !stop) throw std::runtime_error("无法创建录音事件");
         hwnd = window;
+        recovery.clear();revisable=editable;
         if (!thread.joinable()) thread = std::thread([this] { run(); });
         cancel = false;
         ResetEvent(stop);

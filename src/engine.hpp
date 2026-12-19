@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime.hpp"
+#include "segments.hpp"
 #include "text.hpp"
 #include "utf.hpp"
 #include <cstring>
@@ -20,6 +21,8 @@ class Engine {
     int added = 0;
     bool active = false, first = true;
     std::wstring text, partial;
+    Segments segment;
+    unsigned version=0;
 
     static void check(int rc, const char* step) {
         if (rc) throw std::runtime_error(std::string(step) + "失败，错误码 " + std::to_string(rc));
@@ -52,9 +55,11 @@ class Engine {
             const auto& row = r->rows[i];
             if (!row.value || !row.format) continue;
             if (!strcmp(row.format, "plain")) {
+                ++version;
                 text += words(wide(row.value));
                 partial.clear();
             } else if (!strcmp(row.format, "pgs")) {
+                ++version;
                 partial = wide(row.value);
                 if (auto pos = partial.find(L'{'); pos != partial.npos) partial.resize(pos);
             }
@@ -102,6 +107,7 @@ class Engine {
     }
     void cancel() noexcept {
         stop();
+        segment={};
         text.clear();
         partial.clear();
     }
@@ -111,9 +117,16 @@ class Engine {
         check(session->write(pcm, int(bytes), first ? 0 : 1), "传入音频");
         first = false;
         read();
+        if (segment.push(pcm,bytes)) {
+            flush();
+            partial.clear();
+            ++version;
+        }
     }
+    unsigned revision() const { return version; }
+    const std::wstring& stable() const { return text; }
     std::wstring preview() const { return text + partial; }
-    std::wstring finish() {
+    void flush() {
         if (active && !first) {
             check(session->write(nullptr, 0, 2), "结束音频");
             const auto start = GetTickCount64();
@@ -125,6 +138,9 @@ class Engine {
             }
         }
         stop();
+    }
+    std::wstring finish(){
+        flush();
         return text;
     }
 };
