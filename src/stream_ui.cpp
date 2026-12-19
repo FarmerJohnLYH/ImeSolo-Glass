@@ -65,7 +65,10 @@ class App {
         deadline=0;
     }
     void deliver(std::wstring text,bool final=false){
+        auto sent=stream.live.shown.size();
+        bool check=!final&&!stream.live.target.native&&text.size()>sent&&orb.watchWrite();
         stream.offer(std::move(text));
+        if(check&&stream.live.shown.size()>sent)orb.afterWrite();
         if(!stream.waiting){resetPending();return;}
         if(final)deadline=GetTickCount64()+4000;
         SetTimer(hud.hwnd,retryId,60,nullptr);
