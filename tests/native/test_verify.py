@@ -39,7 +39,7 @@ def synthetic_editor(app, english):
               f"11700 marker A{expected}7B", "11800 pass"]
     obs = dict(input="CABLE Output", output="CABLE Input", trace=events, orbFrames=frames,
                initialImeOpen=2, initialOrbLang=1, requestedEnglish=english, clickedEnglish=english,
-               dictationImeOpen=language, phase="pass", failure=None, foregroundEvents=0,
+               dictationImeOpen=language, phase="pass", failure=None, foregroundEvents=0, focusEvents=0,
                samples=1000, overlaySamples=800, firstWriteMs=4000, stopMs=9100, audioMs=8877,
                **enabled("started stopped beforeStop exact caret startOverlay stopOverlay "
                          "checkOrb orbRecording orbReset languageVerified"))
@@ -125,6 +125,15 @@ class ValidatorSelfTest(unittest.TestCase):
                 self.write("Code-en", data)
                 self.check(False)
 
+    def test_transient_focus_change_between_good_snapshots(self):
+        self.seed()
+        for key in ("foregroundEvents", "focusEvents"):
+            with self.subTest(key=key):
+                record = synthetic_editor("Code", True)
+                record["observations"][key] = 1
+                self.write("Code-en", record)
+                self.check(False)
+
     def test_shortcuts_no_extra_menu_or_vendor_needed(self):
         keys = {"pass": True, "conflict": True, "preserved": 369, "saved": 1623, "exeSHA256": BUILD}
         self.write("shortcuts", keys)
@@ -181,9 +190,15 @@ class ValidatorSelfTest(unittest.TestCase):
             self.check(False, "stress")
             obs[field] = old
 
-        obs["trace"] = [x.replace("cancel-check 8 mode=2", "cancel-check 8 mode=1") for x in obs["trace"]]
-        self.write("Kiro", editor)
-        self.check(False, "stress")
+        trace = obs["trace"]
+        # Replay both regressions: stale glyph after cycle six, wrong typing
+        # mode after cycle nine. A successful later sample never erases either.
+        for n, mode, label in ((6, 2, 2), (9, 1, 2), (8, 1, 1)):
+            with self.subTest(cycle=n):
+                obs["trace"] = [x.replace(f"cancel-check {n} mode=2 label=1",
+                                          f"cancel-check {n} mode={mode} label={label}") for x in trace]
+                self.write("Kiro", editor)
+                self.check(False, "stress")
 
     def test_long_requires_streaming_beyond_five_minutes(self):
         self.seed()

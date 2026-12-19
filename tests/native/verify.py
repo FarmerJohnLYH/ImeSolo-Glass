@@ -207,6 +207,9 @@ def dictation(folder, suite, name, d):
             integer(o, "samples") >= integer(o, "overlaySamples") > 0, "focus or overlay observation failed")
     require(o["input"].startswith("CABLE Output") and o["output"].startswith("CABLE Input"),
             "wrong virtual audio devices")
+    # Anonymous accessibility events may be internal to an editor. Without a
+    # target-specific trace we cannot label that run a clean no-event pass.
+    require(integer(o, "focusEvents") == 0, "focus event observed; review target before accepting")
     verify_stages(folder, name, o)
     first_prefix, count = verify_trace(o, expected, suite)
     if app in ("Edge", "Chrome", "Firefox"):

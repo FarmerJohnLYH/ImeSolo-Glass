@@ -1,5 +1,7 @@
 # 讯飞输入法与听写浮窗回归
 
+[2026-12-19 原生 Windows 回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
+
 只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
 
 ## 复跑
@@ -13,6 +15,8 @@
 python tests/native/verify.py two observations
 python -B tests/native/test_verify.py -v
 ```
+
+复核整包时，在解压目录执行 `python -B replay.py`。它先校验 SHA-256，再调用同一份判定器重放所有组。返回 0 表示全部通过，1 表示仍有未通过或阻塞项，2 表示文件不全、校验异常或判定与归档不一致。程序不联网，也不会启动语音或控制键盘。
 
 在上述隔离桌面已准备好 `pack/ImeSolo/ImeSolo.exe`、同目录原版 runtime 和仓库根目录的 `Glass.exe` 时也可以直接运行。入口只负责采集，校验环节决定是否通过。
 
@@ -49,6 +53,12 @@ $env:IME_TEST_ZERO_SCAN='1'
 ./tests/native/matrix.ps1 -Suite stress
 python tests/native/verify.py stress observations
 ```
+
+## 必须保留的失败场景
+
+- 浮窗在相邻两张截图之间短暂抢焦点，随后自动回到文档。即使文字最终正确，有前台事件或焦点事件仍须复查，不计为无事件通过。
+- 第五轮在听写过程中按 Shift，第六轮起对比实际模式和图标。只要有一项不符合起始状态，保留当时和延迟采样。若仍在目标临时文档，追加输入 NIHAO 和空格，记录实际得到「你好」还是英文。诊断不会改变失败结论。
+- 已确认的登录遮罩、首次启动条款、文件没打开等必须单列。不得将底层文档结果扩展为聊天框或可见编辑区通过。
 
 ## 每次语音测试的验收条件
 

@@ -453,7 +453,15 @@ public sealed class DictationDesktop : IDisposable {
                 " corrections="+GetPropW(orb,"ImeSolo.ModeCorrections").ToInt32());
             if(current!=dictationImeOpen||!MatchesLanguage(dictationImeOpen,shown)){
                 Delay(1200); // Retain late transitions as diagnostics. This round still fails.
-                Check(false,"IME not restored after cancel: current="+current+" label="+shown+" late="+ImeOpen()+" label="+OrbLang());
+                var details="IME not restored after cancel: current="+current+" label="+shown+" late="+ImeOpen()+" label="+OrbLang();
+                // Already failed. Type only into this still-focused disposable
+                // file to distinguish a stale state value from a real language change.
+                if(GetForegroundWindow()==frame&&Caption(frame).Contains(title)&&Text()=="AB"){
+                    foreach(byte key in new byte[]{78,73,72,65,79,32}){Chord(0,key,42);Delay(55);}
+                    Delay(800);
+                    trace.Add(clock.ElapsedMilliseconds+" diagnostic NIHAO: "+Text());
+                }
+                Check(false,details);
             }
             Check(Text()=="AB","cancel altered the test document");
             cancelCycles++;
