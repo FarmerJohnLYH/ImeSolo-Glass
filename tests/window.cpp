@@ -1,7 +1,7 @@
 #define IMESOLO_TEST
 #include "hotkeys.hpp"
 #include "hud.hpp"
-#include "caret.hpp"
+#include "delivery.hpp"
 #include <cstdio>
 #include <cassert>
 #include <cstring>
@@ -50,19 +50,20 @@ struct KeyProbe {
         snapshot(keys.surface,"idle.raw");
         bool occupied=RegisterHotKey(parent,99,MOD_CONTROL|MOD_SHIFT,'Y');
         check(occupied,"reserve Ctrl Shift Y");
-        click(keys.editor,288,54);
+        click(keys.editor,188,162);
         check(keys.capture==0,"click capture");
         chord('Y');
         check(keys.current==VK_F9&&keys.bad,"conflict protects F9");
+        snapshot(keys.surface,"conflict.raw");
         UnregisterHotKey(parent,99);
-        click(keys.editor,288,54);
+        click(keys.editor,188,162);
         chord('W');
         WORD k=MAKEWORD('W',MOD_CONTROL|MOD_SHIFT);
         check(keys.current==k&&keys.label()==L"Ctrl + Shift + W","capture Ctrl Shift W");
         snapshot(keys.surface,"saved.raw");
-        click(keys.editor,345,117);
+        click(keys.editor,188,273);
         check(keys.testing&&keys.dispatch(k,MAKELPARAM(HIBYTE(k),LOBYTE(k)))==0&&keys.hit==1,"test without mic");
-        DestroyWindow(keys.editor);pump(100);keys.stop();
+        click(keys.editor,334,42);pump(100);check(!keys.editing(),"close button");keys.stop();
         Hotkeys restored;
         check(restored.start(parent)&&restored.current==k,"ini reload");
         restored.stop();DeleteFileW(Hotkeys::settingsFile().c_str());
@@ -71,6 +72,22 @@ struct KeyProbe {
         SetForegroundWindow(e);SetFocus(e);pump(100);
         Hud h;h.hwnd=parent;h.listen(L"F9");h.meter(8);snapshot(h.surface,"hud.raw");
         check(GetForegroundWindow()==e,"HUD leaves focus");
+        Delivery d;d.begin();d.live.target.native=false;
+        keybd_event(VK_LMENU,0,0,0);pump(80);
+        d.offer(L"今天");d.offer(L"今天开会");
+        check(d.waiting&&GetWindowTextLengthW(e)==0,"defer while Alt held");
+        keybd_event(VK_LMENU,0,KEYEVENTF_KEYUP,0);pump(80);
+        d.retry();pump(100);d.retry();pump(80);
+        wchar_t value[100]{};
+        GetWindowTextW(e,value,100);
+        check(!d.waiting&&std::wstring(value)==L"今天开会","release Alt delivers once");
+        SetFocus(nullptr);pump(50);
+        d.offer(L"今天开会。");
+        check(d.waiting&&GetWindowTextLengthW(e)==4,"focus loss keeps pending");
+        SetFocus(e);pump(50);d.retry();pump(100);
+        GetWindowTextW(e,value,100);
+        check(!d.waiting&&std::wstring(value)==L"今天开会。","focus back delivers suffix");
+        SetWindowTextW(e,L"");
         Live<Caret> live;live.active=true;
         check(live.apply(L"现在")&&live.apply(L"现在去开会")&&live.apply(L"现在去开会。"),"inline append");
         check(live.apply(L"现在去开会！"),"inline correct");

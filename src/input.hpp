@@ -22,7 +22,12 @@ struct Target {
         return (_wcsicmp(cls, L"Edit") && _wcsnicmp(cls, L"RichEdit", 8)) ||
                !(GetWindowLongPtrW(info.hwndFocus, GWL_STYLE) & ES_PASSWORD);
     }
-    bool type(const std::wstring& value) const {
+    static bool modified(){
+        for(int vk:{VK_MENU,VK_CONTROL,VK_SHIFT,VK_LWIN,VK_RWIN})
+            if(GetAsyncKeyState(vk)&0x8000)return true;
+        return false;
+    }
+    bool type(const std::wstring& value,bool* partial=nullptr) const {
         if (value.empty())return false;
         if (value.size()>256){
             for(size_t offset=0;offset<value.size();){
@@ -49,9 +54,10 @@ struct Target {
         if (events.empty() || !now.accepts() || now.window != window || now.pid != pid ||
             now.thread != thread || now.info.hwndFocus != info.hwndFocus)
             return false;
-        for (int vk : {VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN})
-            if (GetAsyncKeyState(vk) & 0x8000) return false;
-        return SendInput(UINT(events.size()), events.data(), sizeof(INPUT)) == events.size();
+        if(modified())return false;
+        auto sent=SendInput(UINT(events.size()),events.data(),sizeof(INPUT));
+        if(partial)*partial=sent&&sent!=events.size();
+        return sent==events.size();
     }
 };
 

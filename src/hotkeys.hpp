@@ -9,12 +9,10 @@
 class Hotkeys {
     using Str=std::wstring;
     static constexpr UINT candidate=WM_APP+68;
-    static constexpr int primary=0,test=1;
-    static constexpr int width=404,height=168;
+    static constexpr int primary=0,test=1,closeButton=2;
+    static constexpr int width=376,height=324;
     WORD current=VK_F9;
     bool active=false,testing=false,bad=false;
-    int tailX=width/2;
-    bool above=true;
     HWND owner{},editor{};
     Str path,message;
     float scale=1;
@@ -24,7 +22,7 @@ class Hotkeys {
     WORD armed=0;
     HHOOK captureHook{};
     static inline Hotkeys* recording=nullptr;
-    inline static constexpr RECT zones[]{{18,19,386,95},{301,96,392,143}};
+    RECT zones[3]{{123,115,253,213},{108,251,268,296},{312,20,356,64}};
     static std::wstring settingsFile(){
         wchar_t exe[MAX_PATH]{};
         auto n=GetModuleFileNameW(nullptr,exe,MAX_PATH);
@@ -92,7 +90,7 @@ class Hotkeys {
     }
     void status(){
         if(!active)note(L"无法全局注册，请重新设置",true);
-        else note(L"无冲突");
+        else note(L"点击按键，录入新组合");
     }
     void commit(WORD k){
         bool reuse=active&&current==k;
@@ -146,6 +144,7 @@ class Hotkeys {
         commit(k);
     }
     void action(int id){
+        if(id==closeButton){DestroyWindow(editor);return;}
         disarm();hit=-1;
         if(id==test){
             if(!active){status();return;}
@@ -164,8 +163,8 @@ class Hotkeys {
         }
     }
     int at(LPARAM lp)const{
-        POINT p{LONG(GET_X_LPARAM(lp)/scale),LONG(GET_Y_LPARAM(lp)/scale)-(above?0:10)};
-        for(int i=0;i<2;i++)if(PtInRect(zones+i,p))return i;
+        POINT p{LONG(GET_X_LPARAM(lp)/scale),LONG(GET_Y_LPARAM(lp)/scale)};
+        for(int i=0;i<3;i++)if(PtInRect(zones+i,p))return i;
         return -1;
     }
     void draw(){
@@ -175,43 +174,28 @@ class Hotkeys {
     }
     void paint(glass::Canvas& c){
         using namespace glass;
-        const int offset=above?0:10;
-        c.g.TranslateTransform(0,float(offset));
-        for(int j=1;j<=6;++j)c.box(10-j,13-j,384+2*j,133+2*j,26+j,0,0x10163c48);
-        c.fade(9,8,386,137,27,clear?0xf3ffffff:0xffffffff,clear?0xd3d7eff1:0xffd7eff1,73);
-        c.box(9,8,386,137,27,0,0xfffdffff,1.4f);
-        c.box(11,10,382,133,25,0,0x50b0d0d6,.8f);
-        float y=above?144.f:9.f,x=float(tailX),tip=above?155.f:-2.f;
-        PointF points[]={{x-12,y},{x,tip},{x+12,y}};
-        SolidBrush fill(Color(above?0xffdfeff2:0xfff8fefe));
-        c.g.FillPolygon(&fill,points,3);
-        c.line(x-12,y,x,tip,0xfaffffff);c.line(x,tip,x+12,y,0xfaffffff);
-        c.wave(45,54,.85f,0xff009982);
-        c.text(L"听写快捷键",70,24,132,33,18,ink,true);
-        c.text(capture>=0?L"等待输入…":L"点击右侧修改",70,54,125,24,13,muted);
-        const bool editing=capture>=0;
+        for(int j=1;j<=9;++j)c.box(11-j,14-j,354+2*j,300+2*j,32+j,0,0x0c163c48);
+        c.fade(10,9,356,304,32,clear?0xfbffffff:0xffffffff,clear?0xf7dceef8:0xffdceef8,58);
+        c.box(10,9,356,304,32,0,0xffffffff,1.6f);
+        c.box(13,12,350,298,30,0,0x75ffffff,1);
+        if(hot==closeButton||focus==closeButton)c.box(318,26,32,32,16,0xb0ffffff,focus==closeButton?teal:0);
+        c.line(328,36,340,48,muted,1.6f);c.line(328,48,340,36,muted,1.6f);
+        c.wave(188,49,1.05f,0xff00ac91);
+        c.text(L"听写快捷键",25,68,326,38,23,ink,true,1);
+        bool editing=capture>=0;
         auto key=editing?name(MAKEWORD(0,held())):name(current);
-        float kw=(std::min)(185.f,(std::max)(105.f,float(key.size())*8.f+46));
-        float kx=372-kw;
-        c.box(kx,32,kw,50,15,0x241a4450);
-        c.fade(kx,29,kw,50,15,0xffffffff,editing||hot==primary?0xffd0f6ec:0xffe4eff2);
-        c.box(kx,29,kw,50,15,0,editing||focus==primary||hot==primary?0xff009684:0xffb9d4da,1.3f);
-        c.text(key,kx+3,28,kw-32,51,key.size()<=4?21:key.size()<=17?15:key.size()<=24?12:10,editing?teal:ink,true,1);
-        c.line(345,59,356,48,muted,2);
-        c.line(348,62,359,51,muted,2);
-        c.line(356,48,359,51,muted,2);
-        c.line(345,59,344,63,muted,2);
-        c.line(344,63,348,62,muted,2);
-        c.line(353,51,356,54,muted,1);
-        c.line(31,94,373,94,0x50a1bec6,1);
-        auto accent=bad?0xffab3828:teal;
-        bool wait=editing||(testing&&hit<0);
-        c.box(34,109,21,21,11,bad?0xffc14834:wait?0xff68868c:0xff009c7c);
-        if(wait||bad)c.text(bad?L"!":L"…",34,108,21,22,13,0xffffffff,true,1);
-        else c.check(44,119,0xffffffff);
-        c.text(message,62,99,237,41,message.size()>17?12:14,accent);
-        if(hot==test||focus==test)c.box(302,102,78,34,17,0xb0ffffff,focus==test?teal:0);
-        c.text(testing?L"结束测试":L"测试",299,99,82,41,14,active?teal:muted,true,1);
+        int kw=std::clamp(int(key.size())*13+44,130,312);
+        int x=(width-kw)/2;
+        zones[primary]={x,115,x+kw,213};
+        bool glow=editing||focus==primary||hot==primary;
+        for(int i=1;i<=6;++i)c.box(x-i,121-i,kw+2*i,94+2*i,24+i,0,0x11164159);
+        c.box(x,120,kw,94,24,0xffbcd1de);
+        c.fade(x,115,kw,94,24,0xffffffff,glow?0xffcff6ee:0xffe1edf7,78);
+        c.box(x,115,kw,94,24,0,glow?0xff009684:0xffffffff,2);
+        c.text(key,x+4,115,kw-8,90,key.size()<=3?39:key.size()<=8?26:key.size()<=19?21:key.size()<=26?16:13,editing?teal:ink,true,1);
+        c.text(message,20,218,336,34,message.size()>22?12:15,bad?0xffab3828:muted,false,1);
+        if(hot==test||focus==test)c.box(108,253,160,40,20,0xb0ffffff,focus==test?teal:0);
+        c.text(testing?L"结束测试":L"测试快捷键",108,251,160,44,16,active?teal:muted,true,1);
     }
     LRESULT window(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         switch(msg){
@@ -229,7 +213,7 @@ class Hotkeys {
             down=at(lp);focus=-1;
             if(down<0){
                 if(capture>=0){disarm();status();}
-                else DestroyWindow(w);
+                else draw();
             }else{SetCapture(w);draw();}
             return 0;
         }
@@ -253,7 +237,7 @@ class Hotkeys {
             if(lp&(1L<<30))return 0;
             if(wp==VK_ESCAPE){DestroyWindow(w);return 0;}
             if(wp==VK_TAB){
-                focus=focus<0?0:1-focus;
+                focus=(focus+1)%3;
                 draw();return 0;
             }
             if((wp==VK_RETURN||wp==VK_SPACE)&&focus>=0){action(focus);return 0;}
@@ -320,10 +304,8 @@ public:
         scale=(std::min)(scale,(work.right-work.left)/float(width));
         clear=glass::transparency();hot=down=focus=hit=-1;testing=false;
         int W=int(width*scale),H=int(height*scale);
-        int left=std::clamp(cx-W/2,int(work.left),int(work.right)-W);
-        above=(cy-work.top>=H);
-        int top=std::clamp(above?cy-H:cy,int(work.top),int(work.bottom)-H);
-        tailX=std::clamp(int((cx-left)/scale),51,width-51);
+        int left=work.left+(work.right-work.left-W)/2;
+        int top=work.top+(work.bottom-work.top-H)/2;
         SetWindowPos(editor,HWND_TOPMOST,left,top,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
         status();ShowWindow(editor,SW_SHOW);SetForegroundWindow(editor);SetFocus(editor);
         return true;

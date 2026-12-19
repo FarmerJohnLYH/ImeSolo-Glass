@@ -6,13 +6,13 @@
 #include "input.hpp"
 #include "hotkeys.hpp"
 #include "local_icons.hpp"
-#include "caret.hpp"
+#include "delivery.hpp"
 #include <shellapi.h>
 
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, autoType, shortcuts, exitApp };
+enum { local = 2, discard, copyLast, shortcuts, exitApp };
 
 class App {
     Hotkeys keys;
@@ -23,8 +23,21 @@ class App {
     NOTIFYICONDATAW tray{};
     UINT restartTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     Worker worker;
-    bool recording = false, finishing = false, insert = true, escape = false;
-    Live<Caret> live;
+    bool recording = false, finishing = false, escape = false;
+    Delivery stream;
+    ULONGLONG deadline=0;
+    static constexpr UINT retryId=5;
+    void resetPending(){
+        KillTimer(hud.hwnd,retryId);
+        stream.clear();
+        deadline=0;
+    }
+    void deliver(std::wstring text,bool final=false){
+        stream.offer(std::move(text));
+        if(!stream.waiting){resetPending();return;}
+        if(final)deadline=GetTickCount64()+4000;
+        SetTimer(hud.hwnd,retryId,60,nullptr);
+    }
     std::wstring last;
 
     void refresh(bool force = false) {
@@ -53,7 +66,6 @@ class App {
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\\t"+keys.label()).c_str());
         AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
-        AppendMenuW(m, flags | (insert ? MF_CHECKED : MF_UNCHECKED), autoType, L"光标处流式输入");
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, flags, shortcuts, L"快捷键设置与测试…");
@@ -66,15 +78,11 @@ class App {
         DestroyMenu(m);
         PostMessageW(hud.hwnd, WM_NULL, 0, 0);
         if (GetForegroundWindow() == hud.hwnd && before) SetForegroundWindow(before);
-        if (id) command(id, true);
+        if (id) command(id);
     }
-    void command(int id, bool trayStart = false) {
+    void command(int id) {
         if (id == exitApp) {
             DestroyWindow(hud.hwnd);
-            return;
-        }
-        if (id == autoType) {
-            insert = !insert;
             return;
         }
         if (id == copyLast && !last.empty()) {
@@ -95,9 +103,9 @@ class App {
             ShowWindow(hud.hwnd, SW_HIDE);
             if (!keys.show()) notify(L"无法打开快捷键设置");
         } else if (id == local) {
-            live = Live<Caret>{};
-            live.active = insert && !trayStart && live.target.accepts();
-            worker.begin(hud.hwnd,live.target.native);
+            resetPending();
+            stream.begin();
+            worker.begin(hud.hwnd,stream.live.target.native);
             recording = true;
             escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
             hud.listen(keys.label());
@@ -105,19 +113,16 @@ class App {
     }
     void result(UINT msg, std::wstring s) {
         if (msg == Worker::started || msg == Worker::draft) {
-            if (msg == Worker::draft && !worker.cancel && !s.empty()) live.apply(s);
+            if (msg == Worker::draft && !worker.cancel && !s.empty()) deliver(std::move(s));
             return;
         }
-        const bool failed = worker.cancel || s.empty();
-        bool applied = false;
-        if(msg!=Worker::error)applied=live.apply(failed ? std::wstring{} : s);
-
+        resetPending();
+        if(worker.cancel && stream.live.target.native)stream.live.apply(L"");
         recording = finishing = false;
         if (escape) UnregisterHotKey(hud.hwnd, discard);
         escape = false;
-        if (failed && !applied && !live.shown.empty()) { notify(L"部分文字已输入，请核对原窗口"); return; }
         if (msg == Worker::error) {
-            last=worker.recovery.empty()?live.shown:worker.recovery;
+            last=worker.recovery.empty()?stream.live.shown:worker.recovery;
             notify(last.empty()?s:L"听写中断，右键托盘可复制已识别文字");
             return;
         }
@@ -130,8 +135,8 @@ class App {
             return;
         }
         last = std::move(s);
-        if (applied) ShowWindow(hud.hwnd, SW_HIDE);
-        else notify(insert?L"输入暂停，请核对原文。右键托盘可复制全文":L"听写完成，右键托盘可复制全文");
+        deliver(last,true);
+        ShowWindow(hud.hwnd,SW_HIDE);
     }
   public:
         LRESULT dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -186,6 +191,14 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
+            if(wp==retryId){
+                if(worker.cancel||(deadline&&GetTickCount64()>=deadline))resetPending();
+                else {
+                    stream.retry();
+                    if(!stream.waiting)resetPending();
+                }
+                return 0;
+            }
             if (wp == 1) {
                 KillTimer(w, 1);
                 if(!recording) ShowWindow(w, SW_HIDE);
