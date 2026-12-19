@@ -5,7 +5,7 @@ param(
  [Parameter(Mandatory)][string]$Wav,
  [Parameter(Mandatory)][string]$Expected,
  [Parameter(Mandatory)][string]$Report,
- [ValidateRange(2,5)][int]$Repeats=2
+ [ValidateRange(2,75)][int]$Repeats=2
 )
 $ErrorActionPreference='Stop'
 $Report=[IO.Path]::GetFullPath($Report)
@@ -18,7 +18,7 @@ try {
     if($env:OS -ne 'Windows_NT'){throw 'Native Windows required'}
     if((Get-Process ImeSolo -ErrorAction SilentlyContinue)){throw 'Use an isolated desktop with ImeSolo exited'}
     $EditorExe=(Resolve-Path -LiteralPath $EditorExe).Path
-    if((Split-Path $EditorExe -Leaf) -notin @('Code.exe','Kiro.exe')){throw 'Expected Code.exe or Kiro.exe'}
+    if((Split-Path $EditorExe -Leaf) -notin @('Code.exe','Kiro.exe','VSCodium.exe','Code - Insiders.exe')){throw 'Editor executable not supported'}
     $Wav=(Resolve-Path -LiteralPath $Wav).Path
     $info.editorVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo($EditorExe).ProductVersion
     $info.audioSHA256=(Get-FileHash -LiteralPath $Wav).Hash
@@ -54,7 +54,19 @@ try {
     $argsList="--user-data-dir `"$profileDir`" --new-window --disable-extensions --disable-gpu --skip-welcome --skip-release-notes `"$doc`""
     $ide=Start-Process $EditorExe -ArgumentList $argsList -PassThru
     $until=[datetime]::UtcNow.AddSeconds(60)
+    $initialActivation=$false
     while(![DictationDesktop]::ForegroundIs($EditorExe,$name)){
+        # Setup only. After an earlier failed case, Windows can leave the
+        # fixture behind Notepad. Activate only our uniquely named document.
+        if(!$initialActivation -and [datetime]::UtcNow -gt $until.AddSeconds(-49)){
+            $matchesForTest=@(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($EditorExe)) -ErrorAction SilentlyContinue | Where-Object {
+                $_.MainWindowHandle -and $_.MainWindowTitle.Contains($name) -and $_.Path -eq $EditorExe
+            })
+            if($matchesForTest.Count -eq 1){
+                $initialActivation=$true
+                $info.setupActivation=(New-Object -ComObject WScript.Shell).AppActivate([int]$matchesForTest[0].Id)
+            }
+        }
         if([datetime]::UtcNow -gt $until){throw 'Editor did not foreground the disposable document. Check interactive desktop or first-run dialogs.'}
         Start-Sleep -Milliseconds 200
     }
