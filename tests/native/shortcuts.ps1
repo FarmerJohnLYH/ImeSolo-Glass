@@ -166,6 +166,7 @@ try {
     [GlassKeyReview]::Click(188,160)
     $reserved=[GlassKeyReview]::Conflict()
     Write-Host "KEYS occupied Ctrl Shift Y registered by test=$reserved"
+    if(!$reserved){throw "Ctrl+Shift+Y was not reserved by the test"}
     Shot '04-conflict'
     Check-Binding 369
     [GlassKeyReview]::Click(188,160)
@@ -185,8 +186,13 @@ try {
     [GlassKeyReview]::Open($false)
     Shot '09-reopen'
     [GlassKeyReview]::Click(334,42)
+    Check-Binding 1623
+    [ordered]@{pass=$true; conflict=$reserved; preserved=369; saved=1623;
+        exeSHA256=(Get-FileHash "$dir\ImeSolo.exe").Hash
+    } | ConvertTo-Json | Set-Content "$pwd\observations\shortcuts.json" -Encoding utf8
     Write-Host 'KEYS bindings PASS'
 } catch {
+    @{pass=$false;error=$_.Exception.Message} | ConvertTo-Json | Set-Content "$pwd\observations\shortcuts.json" -Encoding utf8
     Write-Warning "KEYS $($_.Exception.Message) line=$($_.InvocationInfo.ScriptLineNumber)"
     & "$PSScriptRoot/snapshot.ps1" 'hot-error'
 } finally {
