@@ -44,6 +44,11 @@ public sealed class DictationDesktop : IDisposable {
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GUI info);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+    [DllImport("imm32.dll")] static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w);
+    [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",ExactSpelling=true)]
+    static extern IntPtr QueryIme(IntPtr w,uint msg,IntPtr wp,IntPtr lp,uint flags,uint timeout,out UIntPtr result);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w,out int pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder s,int n);
@@ -90,11 +95,15 @@ public sealed class DictationDesktop : IDisposable {
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr w,out Rect rc);
     public bool checkOrb,orbRecording,orbBusy,orbReset;
+    public bool requestedEnglish,clickedEnglish,languageVerified;
+    public int initialImeOpen,initialOrbLang,dictationImeOpen;
     public sealed class OrbFrame {
         public string stage;
         public int state,x,y,width,height,dpi;
         public bool visible,noActivate,onTop;
         public int barRegion;
+        public int imeOpen,orbLang,pointerX,pointerY;
+        public bool languageMatches,hudVisible,pointerStable,foregroundStable,focusStable;
     }
     public List<OrbFrame> orbFrames=new List<OrbFrame>();
     [DllImport("user32.dll", EntryPoint="PostMessageW")] static extern bool RequestClose(IntPtr w,uint msg,IntPtr wp,IntPtr lp);
@@ -104,6 +113,55 @@ public sealed class DictationDesktop : IDisposable {
     IntPtr orb;
     int lastOrbState;
     int OrbState(){return GetPropW(orb,"ImeSolo.OrbState").ToInt32();}
+    int OrbLang(){return GetPropW(orb,"ImeSolo.OrbLang").ToInt32();}
+    // 3.0.1756 reports 2 for Chinese, 1 for English. Preserve unknown values,
+    // including 0. A missing IME (-1) and a timeout (-2) are not English.
+    int ImeOpen(){
+        var w=ImmGetDefaultIMEWnd(frame);
+        if(w==IntPtr.Zero)return -1;
+        UIntPtr result;
+        if(QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,80,out result)==IntPtr.Zero)return -2;
+        return unchecked((int)result.ToUInt64());
+    }
+    static bool MatchesLanguage(int mode,int label){
+        return (mode==2&&label==1)||(mode==1&&label==2);
+    }
+    void PrepareOrb(){
+        requestedEnglish=Environment.GetEnvironmentVariable("ORB_ENGLISH")=="1";
+        initialImeOpen=ImeOpen();initialOrbLang=OrbLang();
+        for(int i=0;i<12&&!MatchesLanguage(initialImeOpen,initialOrbLang);i++){
+            Thread.Sleep(50);initialImeOpen=ImeOpen();initialOrbLang=OrbLang();
+        }
+        trace.Add("before positioning IME="+initialImeOpen+" orbLang="+initialOrbLang);
+        if(requestedEnglish&&initialImeOpen==2){
+            Rect rect;
+            Check(IsWindowVisible(orb)&&OrbState()==1,"cannot switch language on hidden/busy orb");
+            Check(GetWindowRect(orb,out rect),"orb bounds unavailable for language switch");
+            var p=new Point{X=(rect.left+rect.right)/2,Y=(rect.top+rect.bottom)/2};
+            try {
+                Check(SetCursorPos(p.X,p.Y),"cannot move to orb");
+                Thread.Sleep(75);
+                Point actual;
+                Check(GetForegroundWindow()==frame&&GetCursorPos(out actual)&&actual.X==p.X&&actual.Y==p.Y&&
+                      WindowFromPoint(actual)==orb&&Owner(orb)==Owner(tray),"unsafe language switch target");
+                mouse_event(2,0,0,0,UIntPtr.Zero);
+                try{Thread.Sleep(35);}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}
+                clickedEnglish=true;
+            } finally {Check(SetCursorPos(mouse.X,mouse.Y),"cannot restore cursor after orb click");}
+            for(int i=0;i<30;i++){
+                Thread.Sleep(60);
+                if(ImeOpen()==1&&OrbLang()==2)break;
+            }
+            Thread.Sleep(150);
+        }
+        Point now;
+        var info=new GUI{size=Marshal.SizeOf(typeof(GUI))};
+        Check(GetForegroundWindow()==frame&&Caption(frame).Contains(title)&&GetGUIThreadInfo(0,ref info)&&
+              info.focus==focus&&GetCursorPos(out now)&&now.X==mouse.X&&now.Y==mouse.Y,
+              "orb setup changed foreground, keyboard focus or pointer");
+        dictationImeOpen=ImeOpen();
+        trace.Add("positioning IME="+dictationImeOpen+" orbLang="+OrbLang()+" clicked="+clickedEnglish);
+    }
     void CheckOrbFrame(string stage){
         Check(orb!=IntPtr.Zero&&Owner(orb)==Owner(tray),"unexpected ImeSolo.Orb owner");
         // Probe physical pixels, including when the PowerShell host is DPI-virtualized.
@@ -113,15 +171,24 @@ public sealed class DictationDesktop : IDisposable {
         finally {if(old!=IntPtr.Zero)SetThreadDpiAwarenessContext(old);}
         var sample=new OrbFrame {
             stage=stage,state=OrbState(),visible=IsWindowVisible(orb),
+            imeOpen=ImeOpen(),orbLang=OrbLang(),hudVisible=IsWindowVisible(tray),
             noActivate=(GetWindowLongW(orb,-20)&0x08000000)!=0,
             x=bounds.left,y=bounds.top,width=bounds.right-bounds.left,height=bounds.bottom-bounds.top,
             dpi=(int)GetDpiForWindow(orb)
         };
+        Point now;
+        var gui=new GUI{size=Marshal.SizeOf(typeof(GUI))};
+        sample.languageMatches=MatchesLanguage(sample.imeOpen,sample.orbLang);
+        sample.pointerStable=GetCursorPos(out now)&&now.X==mouse.X&&now.Y==mouse.Y;
+        sample.pointerX=now.X;sample.pointerY=now.Y;
+        sample.foregroundStable=GetForegroundWindow()==frame&&Caption(frame).Contains(title);
+        sample.focusStable=GetGUIThreadInfo(0,ref gui)&&gui.focus==focus&&gui.menu==IntPtr.Zero;
         var point=new Point{X=sample.x+sample.width/2,Y=sample.y+sample.height/2};
         sample.onTop=WindowFromPoint(point)==orb;
         Rect region;
         sample.barRegion=GetWindowRgnBox(FindWindow("BaseGui","StatusView"),out region);
         orbFrames.Add(sample);
+        Check(sample.foregroundStable&&sample.focusStable&&sample.pointerStable,stage+" focus or pointer changed");
         Check(sample.onTop&&sample.barRegion==1,stage+" orb covered or original bar visible. Region "+sample.barRegion);
         int expectedSize=(24*sample.dpi+48)/96;
         Check(sample.visible&&sample.noActivate,stage+" orb hidden or allows activation");
@@ -131,6 +198,20 @@ public sealed class DictationDesktop : IDisposable {
         Check(sample.state==expected,stage+" expected orb state "+expected+" got "+sample.state);
         if(stage=="03-partial")orbRecording=true;
         if(stage=="05-final")orbReset=true;
+    }
+    void VerifyOrbStages(){
+        // Check the evidence after the run so an unavailable language reading
+        // cannot hide the independent dictation, caret and focus results.
+        Check(!requestedEnglish||dictationImeOpen==1,"English not established before positioning");
+        foreach(var stage in new[]{"01-position","02-start","03-partial","04-stop","05-final","06-caret"}){
+            var s=orbFrames.Find(item=>item.stage==stage);
+            Check(s!=null,"missing orb measurement "+stage);
+            Check(s.languageMatches&&s.imeOpen==dictationImeOpen,
+                  stage+" unexpected IME="+s.imeOpen+" orbLang="+s.orbLang+" initial="+dictationImeOpen);
+            if(stage!="04-stop")Check(s.hudVisible==(stage=="02-start"||stage=="03-partial"),stage+" unexpected HUD visibility");
+        }
+        Check(startOverlay&&stopOverlay,"missing HUD while starting or stopping");
+        languageVerified=true;
     }
     // Only the throwaway hosted desktop is eligible. Include layered windows
     // in the screen copy, then encode after the focus-sensitive section.
@@ -242,7 +323,12 @@ public sealed class DictationDesktop : IDisposable {
     void Event(IntPtr hook,uint kind,IntPtr w,int obj,int child,uint thread,uint time){
         if(kind==3){
             foregroundEvents++;
-            if(w!=frame)Fail("foreground event "+w);
+            if(w!=frame){
+                string name="unknown";
+                try{ name=System.Diagnostics.Process.GetProcessById(Owner(w)).ProcessName; }catch{}
+                trace.Add(clock.ElapsedMilliseconds+" unexpected foreground "+w+" process="+name);
+                Fail("foreground event "+w+" process="+name);
+            }
         }else if(kind==4 && w==frame)Fail("menu opened");
         else if(kind==0x8005){
             focusEvents++;
@@ -280,10 +366,10 @@ public sealed class DictationDesktop : IDisposable {
         Observe();
         try {
             if(modifier!=0)Down(modifier);Down(key);
-            if(review&&phase=="stop"&&hold>=60){
+            if((review||checkOrb)&&phase=="stop"&&hold>=60){
                 var end=clock.ElapsedMilliseconds+hold;
                 Delay(55);
-                if(IsWindowVisible(tray))Capture("04-stop");
+                if(checkOrb||IsWindowVisible(tray))Capture("04-stop");
                 Delay((int)Math.Max(0L,end-clock.ElapsedMilliseconds));
             }else Delay(hold);
         }
@@ -293,6 +379,38 @@ public sealed class DictationDesktop : IDisposable {
     string Text(){
         try{return File.ReadAllText(doc).TrimEnd('\n','\r');}
         catch(IOException){return "";}
+    }
+    public int cancelCycles,passThrough,forcedModeChanges;
+    public bool stress;
+    void StressOverlay(){
+        // The provider's virtual desktop is 1024 x 768 with 40 px taskbar.
+        // Arrange the pointer deliberately over the center of the non-activating
+        // layer. No pointer movement or foreground activation allowed afterwards.
+        for(int i=0;i<10;i++){
+            Stage("cycle "+(i+1));
+            Chord(0xa4,0x71,100);
+            Delay(i==0?1400:450);
+            Rect r;
+            Check(OrbState()==2&&IsWindowVisible(tray)&&GetWindowRect(tray,out r),"missing HUD during cycle");
+            Check(GetWindowRect(tray,out r)&&r.left<=mouse.X&&mouse.X<r.right&&r.top<=mouse.Y&&mouse.Y<r.bottom,"pointer is outside the HUD");
+            var under=WindowFromPoint(mouse);
+            Check(under!=IntPtr.Zero&&Owner(under)==Owner(frame),"HUD intercepted hit testing");
+            passThrough++;
+            if(i==4){
+                // Deliberately toggle the stock mode by tapping Shift in the test document.
+                Chord(0,0x10,70);Delay(330);
+                var during=ImeOpen();
+                trace.Add("test Shift during capture IME="+during);
+                if(during>0&&during!=dictationImeOpen)forcedModeChanges++;
+            }
+            Chord(0,0x1b,85);
+            for(int t=0;t<50&&OrbState()!=1;t++)Delay(60);
+            Delay(400);
+            Check(!IsWindowVisible(tray)&&OrbState()==1,"cancel did not clear HUD");
+            Check(ImeOpen()==dictationImeOpen&&MatchesLanguage(dictationImeOpen,OrbLang()),"IME not restored after cancel");
+            Check(Text()=="AB","cancel altered the test document");
+            cancelCycles++;
+        }
     }
     void Stage(string s){phase=s;trace.Add(clock.ElapsedMilliseconds+" "+s);}
     public void Run(string filename,string wav,int repeats,string expected,int imePid) {
@@ -315,15 +433,23 @@ public sealed class DictationDesktop : IDisposable {
         var info=new GUI{size=Marshal.SizeOf(typeof(GUI))};
         Check(GetGUIThreadInfo(0,ref info)&&info.focus!=IntPtr.Zero,"initial keyboard focus");
         focus=info.focus;
+        if(checkOrb)PrepareOrb();
+        stress=checkOrb&&review&&Environment.GetEnvironmentVariable("STRESS_HUD")=="1";
+        if(stress){
+            Check(SetCursorPos(GetSystemMetrics(0)/2,GetSystemMetrics(1)-91),"cannot position pointer");
+            Thread.Sleep(150);
+            Check(GetCursorPos(out mouse),"cannot read test pointer");
+        }
         callback=Event;
         hooks.Add(SetWinEventHook(3,4,IntPtr.Zero,callback,0,0,0));
         hooks.Add(SetWinEventHook(0x8005,0x8005,IntPtr.Zero,callback,0,0,0));
         Check(!hooks.Contains(IntPtr.Zero),"SetWinEventHook failed");
         clock.Start();
         Stage("position");Chord(0x11,0x24,25);Chord(0,0x27,25);Delay(250);
+        if(stress)StressOverlay();
         Capture("01-position");
         Stage("start");Chord(0xa4,0x71,120);Delay(950);started=true;
-        if(IsWindowVisible(tray))Capture("02-start");
+        if(checkOrb||IsWindowVisible(tray))Capture("02-start");
         Stage("play");long at=clock.ElapsedMilliseconds;
         MM(waveOutWrite(outputHandle,header,hdrSize),"waveOutWrite");
         string seen="AB";
@@ -339,7 +465,7 @@ public sealed class DictationDesktop : IDisposable {
                 if(now.StartsWith("A")&&now.EndsWith("B")&&expected.StartsWith(middle,StringComparison.Ordinal)&&
                     middle.Length<expected.Length && elapsed<audioMs){
                     beforeStop=true;
-                    if(IsWindowVisible(tray)){Delay(155);Capture("03-partial");}
+                    if(checkOrb||IsWindowVisible(tray)){Delay(155);Capture("03-partial");}
                 }
             }
             if((((WaveHeader)Marshal.PtrToStructure(header,typeof(WaveHeader))).flags&1)!=0)break;
@@ -367,6 +493,7 @@ public sealed class DictationDesktop : IDisposable {
         Check(overlaySamples>0,"dictation overlay missing");
         if(checkOrb){
             Check(orbRecording&&orbReset,"missing orb recording or idle reset during live test");
+            VerifyOrbStages();
             if(review)foreach(var stage in new[]{"01-position","02-start","03-partial","05-final"})
                 Check(shots.ContainsKey(stage),"missing orb screenshot "+stage);
         }

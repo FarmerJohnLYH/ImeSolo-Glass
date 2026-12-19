@@ -1,0 +1,73 @@
+# Copy to .github/workflows/ only for an approved isolated test.
+name: IME desktop regression
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [two, extra, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more]
+        required: true
+      runtime_tag:
+        description: Version providing the original Portable runtime
+        default: 'v1.5.0'
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-i686-posix
+          bash test.sh
+          bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-candidate
+          path: |
+            build/ImeSolo.exe
+            build/Glass.exe
+          retention-days: 1
+  test:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      SUITE: ${{ inputs.suite }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-candidate
+          path: build
+      - name: Stage private runtime
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.runtime_tag }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') {throw 'Bad tag'}
+          gh release download $env:TAG -p '*Full-Portable.zip' -O package.zip
+          if ($LASTEXITCODE) {throw 'Missing portable runtime'}
+          Expand-Archive package.zip .\pack
+          Copy-Item build/ImeSolo.exe pack/ImeSolo/ImeSolo.exe -Force
+          Copy-Item build/Glass.exe .\Glass.exe
+      - name: Collect evidence and check results
+        shell: pwsh
+        run: |
+          ./tests/native/matrix.ps1 -Suite $env:SUITE
+          python tests/native/verify.py $env:SUITE observations
+          if ($LASTEXITCODE) {throw 'Incomplete or failed desktop check'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: observations-${{ inputs.suite }}
+          path: observations/
+          retention-days: 3
+          if-no-files-found: error

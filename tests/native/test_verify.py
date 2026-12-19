@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Offline validator self-test ONLY. These synthetic records are not Windows test results.
+
+Run python test_verify.py. The temporary folder and placeholder PNGs are removed
+after each test. No network, credentials, Windows desktop, or vendor files needed.
+"""
+import base64
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import verify
+
+PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+BUILD = "ab" * 32
+
+
+def enabled(names):
+    return dict.fromkeys(names.split(), True)
+
+
+def synthetic_editor(app, english):
+    """Minimal fictional report matching the structure produced by Desktop.cs."""
+    language = 1 if english else 2
+    expected = verify.PHRASE * 2
+    frames = []
+    for i, stage in enumerate(verify.STAGES):
+        live = i in (1, 2)
+        frames.append(dict(stage=stage, imeOpen=language, orbLang=3-language, state=2 if live else 1,
+                           hudVisible=live, barRegion=1, pointerX=20, pointerY=50, dpi=96, width=24, height=24,
+                           **enabled("visible noActivate onTop languageMatches pointerStable foregroundStable focusStable")))
+    events = ["0 position", "100 start", "1200 play", f"5200 autoSave A{verify.PHRASE}B",
+              "10300 stop", "10900 final", f"11200 saved A{expected}B", "11300 marker",
+              f"11700 marker A{expected}7B", "11800 pass"]
+    obs = dict(input="CABLE Output", output="CABLE Input", trace=events, orbFrames=frames,
+               initialImeOpen=2, initialOrbLang=1, requestedEnglish=english, clickedEnglish=english,
+               dictationImeOpen=language, phase="pass", failure=None, foregroundEvents=0,
+               samples=1000, overlaySamples=800, firstWriteMs=4000, stopMs=9100, audioMs=8877,
+               **enabled("started stopped beforeStop exact caret startOverlay stopOverlay "
+                         "checkOrb orbRecording orbReset languageVerified"))
+    return {"pass": True, "desktopInteractive": True, "editor": app + ".exe",
+            "runtime": "installed", "tsf": verify.TSF, "layout": "08040804",
+            "domain": "Windows WinMM VB-CABLE", "audioSHA256": verify.WAV,
+            "exeSHA256": BUILD, "expected": expected, "observations": obs}
+
+
+class ValidatorSelfTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="synthetic-validator-only-")
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+
+    def write(self, name, data):
+        (self.folder / (name + ".json")).write_text(json.dumps(data), encoding="utf-8")
+
+    def png(self, name):
+        (self.folder / (name + ".png")).write_bytes(PIXEL)
+
+    def seed(self):
+        bar = dict(process="iFlyInput", title="StatusView", visible=True, width=144, height=25)
+        glass = dict(status="applied", applyExit=0, originalSHA256=verify.RESOURCE,
+                     applySHA256=BUILD, **enabled("pass applied restoreSkipped"))
+        self.write("vendor", dict(stage="pass", signature="Valid", sha256=verify.SETUP, layout="08040804",
+                                  active=verify.TSF, note="你好", glass=glass,
+                                  frames=[dict(label="committed", windows=[bar])],
+                                  **enabled("registered typed switched tipVerified")))
+        self.png("vendor-committed")
+        for app in ("Code", "Kiro"):
+            for mode in ("zh", "en"):
+                name = app + "-" + mode
+                self.write(name, synthetic_editor(app, mode == "en"))
+                for stage in verify.STAGES:
+                    self.png(name + "-" + stage)
+
+    def check(self, accepted, suite="two"):
+        stream = io.StringIO()
+        with patch.object(sys, "argv", ["verify.py", suite, str(self.folder)]), contextlib.redirect_stdout(stream):
+            rc = verify.main()
+        self.assertEqual(rc, 0 if accepted else 1, stream.getvalue())
+
+    def test_absent_reports(self):
+        for suite in verify.SUITES:
+            with self.subTest(suite=suite):
+                self.check(False, suite)
+
+    def test_missing_round_bad_json_and_missing_stage(self):
+        self.seed()
+        self.check(True)
+        path = self.folder / "Kiro-en.json"
+        original = path.read_bytes()
+        path.unlink()
+        self.check(False)
+        path.write_bytes(b'{"pass":true,"pass":false}')
+        self.check(False)
+        path.write_bytes(original)
+        (self.folder / "Kiro-zh-06-caret.png").unlink()
+        self.check(False)
+
+    def test_reject_inconsistent_evidence(self):
+        self.seed()
+        self.check(True)
+        for path, bad in (
+            ("pass", "false"), ("editor", "Kiro.exe"), ("exeSHA256", "00"*32),
+            ("audioSHA256", "00"*32), ("observations.beforeStop", False),
+            ("observations.firstWriteMs", 9999), ("observations.caret", False),
+            ("observations.foregroundEvents", 1), ("observations.requestedEnglish", False),
+            ("observations.orbFrames.1.orbLang", 1), ("observations.orbFrames.2.imeOpen", 0),
+            ("observations.orbFrames.3.focusStable", False), ("observations.orbFrames.4.pointerX", 21),
+            ("observations.orbFrames.5.noActivate", False), ("observations.orbFrames.2.hudVisible", False),
+            ("observations.orbFrames.4.state", 2), ("observations.trace.3", "5200 autoSave AB"),
+            ("observations.trace.6", "11200 saved AB"), ("observations.trace.8", "11700 marker A7B"),
+        ):
+            with self.subTest(field=path):
+                data = synthetic_editor("Code", True)
+                target = data
+                *parents, key = path.split(".")
+                for parent in parents:
+                    target = target[int(parent) if parent.isdigit() else parent]
+                target[int(key) if key.isdigit() else key] = bad
+                self.write("Code-en", data)
+                self.check(False)
+
+    def test_shortcuts_no_extra_menu_or_vendor_needed(self):
+        keys = {"pass": True, "conflict": True, "preserved": 369, "saved": 1623, "exeSHA256": BUILD}
+        self.write("shortcuts", keys)
+        for label in verify.KEY_SHOTS:
+            self.png("hot-" + label)
+        self.check(True, "shortcuts")
+        for key in ("pass", "conflict", "preserved", "saved"):
+            self.write("shortcuts", {**keys, key: False})
+            self.check(False, "shortcuts")
+        self.write("shortcuts", keys)
+        for label in verify.KEY_SHOTS:
+            path = self.folder / ("hot-" + label + ".png")
+            path.unlink()
+            self.check(False, "shortcuts")
+            self.png("hot-" + label)
+
+    def test_stress_requires_ten_cycles_and_a_real_change(self):
+        self.seed()
+        for app in ("Code", "Kiro"):
+            editor = synthetic_editor(app, False)
+            obs = editor["observations"]
+            obs.update(stress=True, cancelCycles=10, passThrough=10, forcedModeChanges=1)
+            obs["trace"][1:1] = [f"{i} cycle {i}" for i in range(1, 11)] + [
+                "test Shift during capture IME=1"]
+            self.write(app, editor)
+            for stage in verify.STAGES:
+                self.png(app + "-" + stage)
+        self.check(True, "stress")
+        for field in ("cancelCycles", "passThrough", "forcedModeChanges"):
+            old = obs[field]
+            obs[field] = old - 1
+            self.write("Kiro", editor)
+            self.check(False, "stress")
+            obs[field] = old
+
+    def test_long_requires_streaming_beyond_five_minutes(self):
+        self.seed()
+        editor = synthetic_editor("Code", False)
+        expected = editor["expected"] = verify.PHRASE * 68
+        obs = editor["observations"]
+        obs.update(audioMs=310097, stopMs=310400)
+        obs["trace"][4:] = [
+            f"303000 autoSave A{verify.PHRASE*66}B",
+            "311600 stop", "312200 final", f"312600 saved A{expected}B",
+            "312800 marker", f"313500 marker A{expected}7B", "313700 pass"]
+        self.write("Code-5min", editor)
+        for stage in verify.STAGES:
+            self.png("Code-5min-" + stage)
+        self.check(True, "long")
+        del obs["trace"][4]
+        self.write("Code-5min", editor)
+        self.check(False, "long")
+
+
+if __name__ == "__main__":
+    unittest.main()

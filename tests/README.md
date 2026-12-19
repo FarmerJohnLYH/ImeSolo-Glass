@@ -15,8 +15,6 @@ The native observation scripts are for an isolated interactive Windows VM. Never
 
 For the combined run set CHECK_INSTALLED=1 and DICT_INSTALL=1 on a fresh hosted VM. The IDE checks then require the vendor TSF profile, a Chinese keyboard layout and an installed offline engine. The IME stays applied for this run only. The VM is discarded afterwards. The separate vendor test verifies restoration. Tests with no CHECK_INSTALLED flag use the portable runtime.
 
-## Compact status button
+## 输入法浮窗与焦点
 
-Test in the isolated hosted Windows desktop with VB-CABLE set up. Set `CHECK_INSTALLED=1` and `CHECK_ORB=1` for the speech suite. Each program must report TSF activation, partial input before stop, exact final text, a caret marker and zero focus loss. Inspect each screenshot as well as the center hit test, native clipping region, no-activate style and 24 DIP geometry. The transcribing state can be briefer than a display refresh.
-
-For a separate toolbar test, place the candidate in `pack/ImeSolo/ImeSolo.exe`, set `ORB_INTERACTION=1` and invoke `vendor.ps1 -WaitSeconds 60` after virtual device setup. Repeat with and without Glass.exe. Check `observations/orb.json` and all frames for language labels, actual typing, hover duration, native microphone on/off and restoration after exit. The native microphone test uses silence. Speech recognition and caret checks run separately with the Mandarin recording.
+[原生 Windows 兼容性回归用例、运行步骤和判定规则](native/README.md)。只在隔离的测试桌面执行。

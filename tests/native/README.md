@@ -1,0 +1,50 @@
+# 讯飞输入法与听写浮窗回归
+
+只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
+
+## 复跑
+
+1. 在本私有仓库中临时将 [desktop.yml.example](desktop.yml.example) 复制到默认分支的 `.github/workflows/desktop-regression.yml`。模板只有手动入口，日常提交不会运行。测试完成可删除临时入口。
+2. 在 Actions 选择 **IME desktop regression → Run workflow**，选择要检查的分支和下表中的一组。每组使用全新桌面。默认从私有的 v1.5.0 完整便携包取 runtime，再换成本次从源码构建的程序和外观工具。保留 GitHub 托管运行器的计时和用量限制。
+3. 下载该次的 observations 压缩包。检查每个 JSON、六阶段 PNG 及下方验收结果。测试前请核对工作流运行的提交、二进制 SHA-256 和软件版本。获取最新版编辑器时版本可能变化，下载、验签、启动或授权界面阻塞均须另记。
+4. 只复查已有证据时，解压到本地，使用 Python 3.10 或更新版运行下列命令。校验器仅用标准库，报告目录须包含同一次运行的 vendor.json、vendor-committed.png、目标 JSON 和截图。失败和缺测的返回值均非零。
+
+```sh
+python tests/native/verify.py two observations
+python -B tests/native/test_verify.py -v
+```
+
+在上述隔离桌面已准备好 `pack/ImeSolo/ImeSolo.exe`、同目录原版 runtime 和仓库根目录的 `Glass.exe` 时也可以直接运行。入口只负责采集，校验环节决定是否通过。
+
+```powershell
+./tests/native/matrix.ps1 -Suite stress
+python tests/native/verify.py stress observations
+if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
+```
+
+## 用例目录
+
+| Suite | 真实目标 | 特有断言 |
+| --- | --- | --- |
+| two | VS Code、Kiro | 中文、英文各一次。检查默认语言、点击切换、听写、停止及插入标记。Kiro 若有登录遮罩，只能说明底层文档结果。 |
+| extra | 记事本、Notepad++、Edge 和 Chrome 多行文本框 | 分别从中英文出发，另核对网页焦点和选区。 |
+| stress | VS Code、Kiro | 将指针置于浮窗中心，连续十轮 Alt+F2 启动和 Esc 取消。每轮检查穿透、无残留文字、语言一致。第五轮刻意用 Shift 改语言，随后再完成整段音频。 |
+| long | VS Code | 68 次相同录音，310.097 秒。检查 5 分钟之后仍有前缀更新，最终 884 个字符含标点完全一致。 |
+| orb | 记事本、原版设置 | 24 DIP、真实中英文键入、F9 结束与 Esc 取消、右键直达输入设置。独立采样两层原工具栏区域、中心窗口命中、浮球可见性。退出后验证还原。 |
+| shortcuts | 快捷键设置 | 默认 F9，保存 Alt+F2，真实占用 Ctrl+Shift+Y、保留键 F12 均不覆盖旧键，试按后再改为 Ctrl+Shift+W，重开核对。 |
+| editors | VSCodium、VS Code Insiders | 真实 Electron 编辑器和自动保存文档。 |
+| classic | SciTE、Notepad4、Notepad3、Notepad2、AkelPad、WordPad | 核对前台进程、完整路径和文档标题，读取编辑控件或中间存盘。WordPad 用 RTF。 |
+| web | Edge 单行、嵌套富文本，Chrome 可编辑区域、iframe、CodeMirror 5 | 真实浏览器的本地测试文档。Firefox 如可用也采集，单独验收。 |
+| firefox | Firefox 单行输入 | 真正 End 键定位完成后再开始，额外校验 DOM 失焦记录、光标和最终值。 |
+| office | LibreOffice Writer | 对 FODT 做阶段性存盘并解析 XML。 |
+| more | Sublime Text、gVim | 隔离配置，检查真实写入。gVim 在插入状态运行。 |
+
+## 每次语音测试的验收条件
+
+- WAV 来自 [AISHELL-2 示例 ID0012W0162](https://huggingface.co/spaces/k2-fsa/automatic-speech-recognition/resolve/main/test_wavs/aishell2/ID0012W0162.wav)，SHA-256 为 `aacdc76fc8b37bc2bdd1c05a4bfd42a5ac3333a53c06088abe9814fb1e5e0912`。校验后由 WinMM 播放到 VB-CABLE，生产程序从虚拟麦克风捕获。短测重复两遍“立法机关采纳了第二种意见。”，总长 8.877 秒。
+- 先在 AB 中间定位，按 Alt+F2 启动。浮窗要可见，停止前必须出现正确且不完整的前缀。再按 Alt+F2，核对含 A、B 的完整文档。在不重新定位的情况下键入 7，须落在末字与 B 之间。
+- [Desktop.cs](Desktop.cs) 结合 WinEvent、GetGUIThreadInfo、指针坐标及各程序的实际内容检查。截图编号 01 到 06 分别为定位、开始、部分文字、停止、终稿及光标验证。转写阶段可能短于一帧。首写时延包括虚拟音频前导、识别断句和编辑器自动保存，不能当成屏幕首字延迟。
+- [verify.py](verify.py) 交叉核对报告中的录音、程序指纹、阶段、焦点、文本、光标和图片。使用 [test_verify.py](test_verify.py) 确认伪造通过、缺图、错误焦点等负例会被拒绝。自测只检查校验器。
+- 保留首次失败证据与修复后的重跑结果。不要把流程退出码、下载成功、浏览器通过或后台文件变化当作登录后 IDE 聊天框、远程开发或其他程序通过。不得上传账号会话、验证码、登录二维码或个人桌面截图。
+
+`observe.ps1` 保留旧入口。可选的 `controls` 模式仅用于在临时记事本诊断输入法响应，不作为兼容性结论。驱动仅供独立测试，不随便携版分发。
