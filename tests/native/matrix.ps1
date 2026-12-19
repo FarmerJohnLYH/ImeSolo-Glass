@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display')]
+    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -8,6 +8,7 @@ if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Isolated hosted desktop r
 $null=New-Item -ItemType Directory -Force -Path observations
 
 if(!(Test-Path 'pack/ImeSolo/ImeSolo.exe')){throw 'Stage portable in pack/ImeSolo first'}
+if($Suite -eq 'lex'){ & "$PSScriptRoot/lex.ps1"; return }
 if($Suite -eq 'legacy'){
     $aiJob=Start-Job -FilePath "$PSScriptRoot/polish.ps1" -WorkingDirectory $pwd
 } else {
