@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex')]
+    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -61,6 +61,7 @@ if($env:CHECK_INSTALLED -eq '1'){
 }
 
 switch($Suite){
+    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase observe -IsolatedDesktop; return }
     'ssh'       { & "$PSScriptRoot/ssh.ps1"; return }
     'display'   { & "$PSScriptRoot/display.ps1"; return }
     'web'       { & "$PSScriptRoot/web-run.ps1"; return }
