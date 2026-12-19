@@ -7,7 +7,7 @@ if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true
 $env:USE_VENDOR='1'
 $env:SKIP_RESTORE='1'
 . "$PSScriptRoot/vendor.ps1" -WaitSeconds 65
-if(!$state.typed -or !$state.tipVerified -or $state.setupExit -ne 0 -or !$state.setupPid -or
+if(!$state.typed -or !$state.tipVerified -or $state.stage -ne 'pass' -or !$state.registered -or !$state.setupPid -or
    $state.signature -ne 'Valid' -or !$note -or $InspectInstalled -or (Get-Process iFlyIMEConfig -ErrorAction Ignore)){
     throw 'Missing clean, signed vendor install and temporary test editor'
 }
@@ -92,7 +92,7 @@ function Read-Pixels($w){
     return $bmp
 }
 function Shot($w,[string]$label){
-    $null=[LexProbe]::SetCursorPos(3,3)
+    if($label -ne 'categories'){$null=[LexProbe]::SetCursorPos(3,3)}
     Start-Sleep -Milliseconds 350
     $bmp=Read-Pixels $w
     try{
@@ -155,7 +155,7 @@ function Check-Computer($w,[int]$x,[int]$y){
     } finally{$bmp.Dispose()}
 }
 function Computer {
-    $terms=[ordered]@{huanchongqu='缓冲区';erchashu='二叉树';xianchengchi='线程池';siyouhanshu='私有函数';gongxiangneicun='共享内存';bianyiyuanli='编译原理';zuiduanlujing='最短路径';duoxiancheng='多线程'}
+    $terms=[ordered]@{huanchongqu='缓冲区';erchashu='二叉树';xianchengchi='线程池';siyouhanshu='私有函数';gongxiangneicun='共享内存';bianyiyuanli='编译原理';zuiduanlujing='最短路径';duoxiancheng='多线程';diguixiajiang='递归下降';banjiaqi='半加器';sanliebiao='散列表';zhenzhongji='帧中继';duolufuyongqi='多路复用器';chongruchengxu='重入程序';zhilingliushuixian='指令流水线';huijiluxian='汇集路线'}
     foreach($term in $terms.Keys){$null=Type-Code 'base' $term $terms[$term]}
     $w=Open-Panel 2
     Act $w 778 528
