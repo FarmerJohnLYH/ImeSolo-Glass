@@ -217,8 +217,10 @@ class StatusOrb {
             }
         }
         state=next;
-        if(state==State::Idle)restoreLanguage();
-        if(state==State::Idle&&!restoreUntil){
+        // SendInput is queued. Rereading immediately can return the pre-Shift
+        // flag and flash the wrong glyph until the next WM_TIMER.
+        if(state==State::Idle&&restoreUntil)restoreLanguage();
+        else if(state==State::Idle){
             int mode=readMode(GetForegroundWindow());
             if(mode)english=mode==1;
         }
