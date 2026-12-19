@@ -1,6 +1,6 @@
 # 讯飞输入法与听写浮窗回归
 
-[2026-12-19 原生 Windows 回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
+[1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
 
 只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
 
@@ -43,6 +43,7 @@ if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
 | firefox | Firefox 单行输入 | 真正 End 键定位完成后再开始，额外校验 DOM 失焦记录、光标和最终值。 |
 | office | LibreOffice Writer | 对 FODT 做阶段性存盘并解析 XML。 |
 | more | Sublime Text、gVim | 隔离配置，检查真实写入。gVim 在插入状态运行。 |
+| selfcheck | 免安装目录、更新及窗口测试 | 在隔离目录运行真实程序与独立更新测试，核对程序替换、旧版备份、保留配置、异常文件拒绝和中文路径。 |
 
 ## 对比按键事件
 
@@ -61,6 +62,10 @@ python tests/native/verify.py stress observations
 - 已确认的登录遮罩、首次启动条款、文件没打开等必须单列。不得将底层文档结果扩展为聊天框或可见编辑区通过。
 
 ## 每次语音测试的验收条件
+
+- 真实应用中保留已安装的讯飞输入法作为键盘输入环境。听写从临时目录内的便携包加载，逐进程检查 EdgeEsr.dll 实际路径与 SHA-256，外部路径或缺失记录不计为通过。
+- 在 two、rapid、stress 组停止与光标校验后，继续在同一文档敲 NIHAO 和空格，中文应写入「你好」，英文应写入「nihao 」并保留空格，均在 B 前。Kiro 仅报告底层文件。
+- Firefox 使用原版浏览器的自动化测试配置和空白用户目录，分别在切换输入法前后验证真实 End 键。测试页只记录输入、选区和失焦事件。未验证日常配置的首次启动。
 
 - WAV 来自 [AISHELL-2 示例 ID0012W0162](https://huggingface.co/spaces/k2-fsa/automatic-speech-recognition/resolve/main/test_wavs/aishell2/ID0012W0162.wav)，SHA-256 为 `aacdc76fc8b37bc2bdd1c05a4bfd42a5ac3333a53c06088abe9814fb1e5e0912`。校验后由 WinMM 播放到 VB-CABLE，生产程序从虚拟麦克风捕获。短测重复两遍“立法机关采纳了第二种意见。”，总长 8.877 秒。
 - 先在 AB 中间定位，按 Alt+F2 启动。浮窗要可见，停止前必须出现正确且不完整的前缀。再按 Alt+F2，核对含 A、B 的完整文档。在不重新定位的情况下键入 7，须落在末字与 B 之间。

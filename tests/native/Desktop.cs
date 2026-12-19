@@ -120,7 +120,11 @@ public sealed class DictationDesktop : IDisposable {
         var w=ImmGetDefaultIMEWnd(frame);
         if(w==IntPtr.Zero)return -1;
         UIntPtr result;
-        if(QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,80,out result)==IntPtr.Zero)return -2;
+        if(QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,80,out result)==IntPtr.Zero){
+            trace.Add("IME read timeout, retrying original window");
+            if(GetForegroundWindow()!=frame||ImmGetDefaultIMEWnd(frame)!=w||
+               QueryIme(w,0x0283,(IntPtr)5,IntPtr.Zero,3,220,out result)==IntPtr.Zero)return -2;
+        }
         return unchecked((int)result.ToUInt64());
     }
     static bool MatchesLanguage(int mode,int label){
@@ -448,6 +452,7 @@ public sealed class DictationDesktop : IDisposable {
             for(int t=0;t<50&&OrbState()!=1;t++)Delay(60);
             Delay(400);
             Check(!IsWindowVisible(tray)&&OrbState()==1,"cancel did not clear HUD");
+            trace.Add(clock.ElapsedMilliseconds+" mode-retries="+GetPropW(orb,"ImeSolo.ModeRetries").ToInt32());
             int current=ImeOpen(),shown=OrbLang();
             trace.Add(clock.ElapsedMilliseconds+" cancel-check "+(i+1)+" mode="+current+" label="+shown+
                 " corrections="+GetPropW(orb,"ImeSolo.ModeCorrections").ToInt32());
@@ -546,6 +551,21 @@ public sealed class DictationDesktop : IDisposable {
         caret=marker=="A"+expected+"7B";
         Check(caret,"caret not after inserted text");
         Capture("06-caret");
+        if(stress||Environment.GetEnvironmentVariable("CHECK_FINAL_LANGUAGE")=="1"){
+            Check(GetForegroundWindow()==frame&&Caption(frame).Contains(title),"wrong target before language probe");
+            foreach(byte key in new byte[]{78,73,72,65,79,32}){Chord(0,key,45);Delay(60);}
+            Delay(850);
+            // Autosave may replace the file while the probe opens it. Wait only
+            // for a complete read, never accept a different committed string.
+            string committed=Text();
+            for(int i=0;i<40&&(committed.Length==0||committed==marker);i++){
+                Delay(40);
+                committed=Text();
+            }
+            trace.Add(clock.ElapsedMilliseconds+" typed NIHAO: "+committed);
+            Check(committed=="A"+expected+"7"+(dictationImeOpen==2?"你好":"nihao ")+"B","actual input language after dictation");
+            Check(MatchesLanguage(dictationImeOpen,OrbLang())&&ImeOpen()==dictationImeOpen,"mode drift after typing");
+        }
         Check(beforeStop,"no partial prefix seen on disk during live audio");
         Check(overlaySamples>0,"dictation overlay missing");
         if(checkOrb){

@@ -37,6 +37,7 @@ def synthetic_editor(app, english):
     events = ["0 position", "100 start", "1200 play", f"5200 autoSave A{verify.PHRASE}B",
               "10300 stop", "10900 final", f"11200 saved A{expected}B", "11300 marker",
               f"11700 marker A{expected}7B", "11800 pass"]
+    events.insert(-1, f"11750 typed NIHAO: A{expected}7" + ("nihao " if english else "你好") + "B")
     obs = dict(input="CABLE Output", output="CABLE Input", trace=events, orbFrames=frames,
                initialImeOpen=2, initialOrbLang=1, requestedEnglish=english, clickedEnglish=english,
                dictationImeOpen=language, phase="pass", failure=None, foregroundEvents=0, focusEvents=0,
@@ -44,7 +45,7 @@ def synthetic_editor(app, english):
                **enabled("started stopped beforeStop exact caret startOverlay stopOverlay "
                          "checkOrb orbRecording orbReset languageVerified"))
     return {"pass": True, "desktopInteractive": True, "editor": app + ".exe",
-            "runtime": "installed", "tsf": verify.TSF, "layout": "08040804",
+            "runtime": "installed", "bundledEngine": verify.BUNDLED, "tsf": verify.TSF, "layout": "08040804",
             "domain": "Windows WinMM VB-CABLE", "audioSHA256": verify.WAV,
             "exeSHA256": BUILD, "expected": expected, "observations": obs}
 
@@ -125,6 +126,21 @@ class ValidatorSelfTest(unittest.TestCase):
                 self.write("Code-en", data)
                 self.check(False)
 
+    def test_reject_wrong_typed_mode_or_external_engine(self):
+        self.seed()
+        for issue in ("wrongMode", "missingProof", "externalEngine"):
+            with self.subTest(issue=issue):
+                record = synthetic_editor("Code", False)
+                trace = record["observations"]["trace"]
+                if issue == "wrongMode":
+                    trace[-2] = trace[-2].replace("你好", "nihao ")
+                elif issue == "missingProof":
+                    del trace[-2]
+                else:
+                    record["bundledEngine"] = "ab" * 32
+                self.write("Code-zh", record)
+                self.check(False)
+
     def test_transient_focus_change_between_good_snapshots(self):
         self.seed()
         for key in ("foregroundEvents", "focusEvents"):
@@ -156,7 +172,8 @@ class ValidatorSelfTest(unittest.TestCase):
             editor = synthetic_editor(app, False)
             obs = editor["observations"]
             obs.update(stress=True, rapid=True, cancelCycles=10, passThrough=10, forcedModeChanges=0)
-            obs["trace"][1:1] = [f"{i} cycle {i}" for i in range(1, 11)]
+            obs["trace"][1:1] = [line for i in range(1, 11)
+                                for line in (f"{i} cycle {i}", f"{i} cancel-check {i} mode=2 label=1 corrections=0")]
             self.write(app, editor)
             for stage in verify.STAGES:
                 self.png(app + "-" + stage)
@@ -191,6 +208,14 @@ class ValidatorSelfTest(unittest.TestCase):
             obs[field] = old
 
         trace = obs["trace"]
+        for raw in ("6 mode=1 label=2", "6 mode=2 label=2"):
+            idx = trace.index("6 cycle 6")
+            obs["trace"] = trace[:idx] + [raw] + trace[idx:]
+            self.write("Kiro", editor)
+            self.check(False, "stress")
+        obs["trace"] = [x.replace("corrections=1", "corrections=2") if "cancel-check 10 " in x else x for x in trace]
+        self.write("Kiro", editor)
+        self.check(False, "stress")
         # Replay both regressions: stale glyph after cycle six, wrong typing
         # mode after cycle nine. A successful later sample never erases either.
         for n, mode, label in ((6, 2, 2), (9, 1, 2), (8, 1, 1)):

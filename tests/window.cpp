@@ -5,6 +5,19 @@
 #include <cstdio>
 #include <cassert>
 #include <cstring>
+// Host EDIT the way desktop apps do. A top-level EDIT receives window
+// management messages intended for its parent and can enter the system menu
+// when Alt is released. Track any menu loop and fail instead of hanging.
+static bool enteredMenu=false;
+static LRESULT CALLBACK document(HWND w,UINT msg,WPARAM a,LPARAM b){
+    if(msg==WM_ENTERMENULOOP){
+        enteredMenu=true;
+        puts("FAIL unexpected menu loop");
+        EndMenu();
+        return 0;
+    }
+    return DefWindowProcW(w,msg,a,b);
+}
 static void pump(int ms){
     auto until=GetTickCount64()+ms; MSG msg{};
     do {
@@ -67,16 +80,31 @@ struct KeyProbe {
         Hotkeys restored;
         check(restored.start(parent)&&restored.current==k,"ini reload");
         restored.stop();DeleteFileW(Hotkeys::settingsFile().c_str());
-        HWND e=CreateWindowExW(0,L"EDIT",L"",WS_OVERLAPPEDWINDOW|WS_VISIBLE|ES_MULTILINE|ES_AUTOVSCROLL,
-          20,20,550,260,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
-        SetForegroundWindow(e);SetFocus(e);pump(100);
+        puts("START document delivery");
+        WNDCLASSW wc{};
+        wc.lpfnWndProc=document;
+        wc.hInstance=GetModuleHandleW(nullptr);
+        wc.lpszClassName=L"ImeSolo.TestDocument";
+        if(!RegisterClassW(&wc))return 12;
+        HWND frame=CreateWindowExW(0,wc.lpszClassName,L"Test document",WS_OVERLAPPEDWINDOW|WS_VISIBLE,
+            20,20,550,260,nullptr,nullptr,wc.hInstance,nullptr);
+        HWND e=CreateWindowExW(0,L"EDIT",L"",WS_CHILD|WS_VISIBLE|ES_MULTILINE|ES_AUTOVSCROLL,
+            0,0,520,200,frame,nullptr,wc.hInstance,nullptr);
+        if(!frame||!e)return 13;
+        SetForegroundWindow(frame);SetFocus(e);pump(150);
         Hud h;h.hwnd=parent;h.listen(L"F9");h.meter(8);snapshot(h.surface,"hud.raw");
-        check(GetForegroundWindow()==e,"HUD leaves focus");
+        check(GetForegroundWindow()==frame&&GetFocus()==e,"HUD leaves focus");
         Delivery d;d.begin();d.live.target.native=false;
-        keybd_event(VK_LMENU,0,0,0);pump(80);
+        // Use the actual dictation chord. A bare Alt release asks Windows
+        // to enter menu mode, which is a different user action.
+        if(!RegisterHotKey(frame,43,MOD_ALT,VK_F2))return 14;
+        keybd_event(VK_LMENU,0,0,0);
+        keybd_event(VK_F2,0,0,0);pump(80);
         d.offer(L"今天");d.offer(L"今天开会");
-        check(d.waiting&&GetWindowTextLengthW(e)==0,"defer while Alt held");
+        check((GetAsyncKeyState(VK_MENU)&0x8000)&&d.waiting&&GetWindowTextLengthW(e)==0,"defer while Alt held");
+        keybd_event(VK_F2,0,KEYEVENTF_KEYUP,0);
         keybd_event(VK_LMENU,0,KEYEVENTF_KEYUP,0);pump(80);
+        UnregisterHotKey(frame,43);
         d.retry();pump(100);d.retry();pump(80);
         wchar_t value[100]{};
         GetWindowTextW(e,value,100);
@@ -99,7 +127,8 @@ struct KeyProbe {
         check(live.apply(large)&&live.apply(large+L"好")&&live.apply(large+L"。"),"66001 char correction");
         SendMessageW(e,EM_SETSEL,0,0);
         check(!live.apply(L"撤回")&&GetWindowTextLengthW(e)==66001,"protect moved caret");
-        DestroyWindow(e);DestroyWindow(parent);
+        DestroyWindow(frame);DestroyWindow(parent);
+        if(enteredMenu)++failed;
         printf("failures=%d\n",failed);
         return failed;
     }

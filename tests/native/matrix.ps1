@@ -14,6 +14,7 @@ if($Suite -eq 'legacy'){
     if(!(Test-Path './Glass.exe') -and !(Test-Path './build/Glass.exe')){throw 'Missing Glass.exe'}
     $env:CHECK_INSTALLED='1'
     $env:ORB_ENGLISH='0'
+    $env:CHECK_FINAL_LANGUAGE=if($Suite -eq 'two'){'1'}else{'0'}
     $env:STRESS_HUD=if($Suite -in 'rapid','stress'){'1'}else{'0'}
     $env:RAPID_ONLY=if($Suite -eq 'rapid'){'1'}else{'0'}
     $env:PROBE_IME=if($Suite -eq 'controls'){'1'}else{'0'}

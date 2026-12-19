@@ -21,16 +21,18 @@ class StatusOrb {
         HWND window{},focus{},toolbar{};
         DWORD thread{},process{};
         int mode{};
+        bool confirm=false,watchInput=false;
+        DWORD injectedAt=0;
         bool same(HWND target)const{
             if(!mode||!focus||!window||toolbar!=target||window!=GetForegroundWindow())return false;
             GUITHREADINFO g{};g.cbSize=sizeof g;DWORD id=0;
             return GetWindowThreadProcessId(window,&id)==thread&&id==process&&
                 GetGUIThreadInfo(thread,&g)&&g.hwndFocus==focus&&!g.hwndMenuOwner;
         }
-    } before;
+    } before, pending;
     ULONGLONG settingsUntil=0,restoreUntil=0,settleUntil=0;
     State state=State::Idle,local=State::Idle;
-    int corrections=0;
+    int corrections=0,retries=0;
     HWND settingsWindow{},voice{};
     DWORD voicePid{};
     PTP_WORK audioCheck{};
@@ -147,7 +149,7 @@ class StatusOrb {
         return sent&&up;
     }
     void snapshot(){
-        restoreUntil=settleUntil=0;before={};
+        KillTimer(button,2);restoreUntil=settleUntil=0;pending={};before={};
         before.window=GetForegroundWindow();
         before.thread=GetWindowThreadProcessId(before.window,&before.process);
         GUITHREADINFO g{};g.cbSize=sizeof g;
@@ -161,7 +163,8 @@ class StatusOrb {
         if(!before.same(bar)){before={};return;}
         // Route a deliberate click through the same verified input context.
         // Do not activate an external toolbar or assume the click succeeded.
-        before.mode=3-before.mode;
+        pending=before;
+        pending.mode=3-before.mode;
         restoreUntil=GetTickCount64()+700;
         restoreLanguage();
     }
@@ -182,31 +185,49 @@ class StatusOrb {
     void restoreLanguage(){
         if(!restoreUntil)return;
         auto now=GetTickCount64();
-        if(now>=restoreUntil||!before.same(bar)){
-            before={};restoreUntil=0;return;
+        if(now>=restoreUntil||!pending.same(bar)){
+            pending={};restoreUntil=0;return;
         }
         // The TSF state may still match at key-down and then change when
         // Escape/Alt is released. Sample the settled state in the timer.
         if(now<settleUntil)return;
         KillTimer(button,2);
-        // Wait for the stop chord to be released. Send a single paired mode
-        // key only if the same document still has a verified mismatch.
+        // The input context can ignore a mode change while processing Esc.
+        // Never retry across a real keystroke, a pointer move or a change
+        // of target. Both key events are always submitted as one batch.
+        LASTINPUTINFO input{sizeof input,0};
+        if(pending.watchInput&&(!GetLastInputInfo(&input)||input.dwTime!=pending.injectedAt)){
+            pending={};restoreUntil=0;return;
+        }
         for(int key=1;key<255;++key)if(GetAsyncKeyState(key)&0x8000)return;
-        int current=readMode(before.window);
+        int current=readMode(pending.window);
         if(!current)return;
-        if(current!=before.mode&&before.same(bar)){
-            SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
+        if(pending.watchInput&&(!GetLastInputInfo(&input)||input.dwTime!=pending.injectedAt)){
+            pending={};restoreUntil=0;return;
+        }
+        if(current!=pending.mode&&pending.same(bar)){
+            if(pending.confirm)SetPropW(button,L"ImeSolo.ModeRetries",HANDLE(INT_PTR(++retries)));
+            else SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
             // A toolbar click activates iFlyInput. IMC_SETOPENSTATUS changes
             // the reported flag without changing how iFlyIME handles typing.
-            INPUT pair[2]{};
-            for(auto& k:pair){
-                k.type=INPUT_KEYBOARD;
-                k.ki.wVk=VK_SHIFT;
+            // End the modifier sequence with the same non-text VK as the
+            // Alt hotkey path. No pointer move, menu activation or document edit.
+            INPUT keys[4]{};
+            for(auto& k:keys)k.type=INPUT_KEYBOARD;
+            keys[0].ki.wVk=keys[1].ki.wVk=VK_SHIFT;
+            keys[0].ki.wScan=keys[1].ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
+            keys[2].ki.wVk=keys[3].ki.wVk=0xe8;
+            keys[1].ki.dwFlags=keys[3].ki.dwFlags=KEYEVENTF_KEYUP;
+            UINT sent=SendInput(4,keys,sizeof(INPUT));
+            if(sent%2)SendInput(1,&keys[sent],sizeof(INPUT));
+            if(sent==4&&!pending.confirm&&GetLastInputInfo(&input)){
+                pending.confirm=pending.watchInput=true;
+                pending.injectedAt=input.dwTime;
+                scheduleModeCheck(110);
+                return;
             }
-            pair[1].ki.dwFlags=KEYEVENTF_KEYUP;
-            if(SendInput(2,pair,sizeof(INPUT))==1)SendInput(1,&pair[1],sizeof(INPUT));
         }
-        before={};restoreUntil=0;
+        pending={};restoreUntil=0;
     }
     void language(State next){
         if(state==State::Idle&&next!=State::Idle){
@@ -215,18 +236,19 @@ class StatusOrb {
             SetPropW(button,L"ImeSolo.StartMode",HANDLE(INT_PTR(before.mode)));
         }else if(state!=State::Idle&&next==State::Idle){
             if(before.same(bar)){
+                pending=before;
                 english=before.mode==1;
                 auto now=GetTickCount64();
                 restoreUntil=now+850;
-                scheduleModeCheck(240);
+                scheduleModeCheck(192);
             }else{
-                before={};restoreUntil=0;
+                pending=before={};restoreUntil=0;
             }
         }
         state=next;
         // SendInput is queued. Rereading immediately can return the pre-Shift
         // flag and flash the wrong glyph until the next WM_TIMER.
-        if(state==State::Idle&&restoreUntil)restoreLanguage();
+        if(restoreUntil)restoreLanguage();
         else if(state==State::Idle){
             int mode=readMode(GetForegroundWindow());
             if(mode)english=mode==1;
@@ -341,7 +363,7 @@ class StatusOrb {
             case WM_ENDSESSION:if(wp)self->restore();return 0;
             case WM_DESTROY:
                 KillTimer(w,1);KillTimer(w,2);self->restore();
-                RemovePropW(w,L"ImeSolo.StartMode");RemovePropW(w,L"ImeSolo.ModeCorrections");
+                RemovePropW(w,L"ImeSolo.ModeRetries");RemovePropW(w,L"ImeSolo.StartMode");RemovePropW(w,L"ImeSolo.ModeCorrections");
                 RemovePropW(w,L"ImeSolo.OrbLang");RemovePropW(w,L"ImeSolo.OrbState");
                 self->button=nullptr;return 0;
             }
@@ -359,6 +381,22 @@ public:
         button=CreateWindowExW(WS_EX_LAYERED|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST,
                  c.lpszClassName,L"ImeSolo",WS_POPUP,0,0,1,1,nullptr,nullptr,c.hInstance,this);
         if(button&&SetTimer(button,1,200,nullptr))tick();
+    }
+    // Electron can defer an IME change until the next Unicode packet.
+    // Watch that single delivery only if a recent restoration left the
+    // same editing context in the correct starting mode before we typed.
+    bool watchWrite() const{
+        return button && corrections && state==State::Recording && !restoreUntil &&
+            before.same(bar) && readMode(before.window)==before.mode;
+    }
+    void afterWrite(){
+        LASTINPUTINFO input{sizeof input,0};
+        if(!GetLastInputInfo(&input)||!before.same(bar))return;
+        pending=before;
+        pending.injectedAt=input.dwTime;
+        pending.watchInput=true;
+        restoreUntil=GetTickCount64()+275;
+        scheduleModeCheck(55);
     }
     void setState(State next){
         if(local==next)return;

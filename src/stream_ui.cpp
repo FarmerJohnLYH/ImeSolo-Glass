@@ -2,6 +2,7 @@
 #include "worker.hpp"
 #include "wav.hpp"
 #include <cstdio>
+#include <io.h>
 #include "hud.hpp"
 #include "input.hpp"
 #include "hotkeys.hpp"
@@ -43,6 +44,19 @@ class App {
     UINT restartTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     Worker worker;
     bool recording = false, finishing = false, escape = false;
+    // Keep Esc registered through the release that ended this recording.
+    // Unregistering on worker completion can split a press across two clients.
+    static constexpr UINT releaseEscId=6;
+    void releaseEsc(){
+        if(escape&&!recording&&(GetAsyncKeyState(VK_ESCAPE)&0x8000)){
+            if(SetTimer(hud.hwnd,releaseEscId,24,nullptr))return;
+        }
+        KillTimer(hud.hwnd,releaseEscId);
+        if(escape&&!recording){
+            UnregisterHotKey(hud.hwnd,discard);
+            escape=false;
+        }
+    }
     Delivery stream;
     ULONGLONG deadline=0;
     static constexpr UINT retryId=5;
@@ -52,7 +66,10 @@ class App {
         deadline=0;
     }
     void deliver(std::wstring text,bool final=false){
+        auto sent=stream.live.shown.size();
+        bool check=!final&&!stream.live.target.native&&text.size()>sent&&orb.watchWrite();
         stream.offer(std::move(text));
+        if(check&&stream.live.shown.size()>sent)orb.afterWrite();
         if(!stream.waiting){resetPending();return;}
         if(final)deadline=GetTickCount64()+4000;
         SetTimer(hud.hwnd,retryId,60,nullptr);
@@ -168,7 +185,8 @@ class App {
             stream.begin();
             worker.begin(hud.hwnd,stream.live.target.native);
             recording = true;
-            escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
+            KillTimer(hud.hwnd,releaseEscId);
+            if(!escape)escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
             hud.listen(keys.label());
         }
     }
@@ -180,8 +198,7 @@ class App {
         resetPending();
         if(worker.cancel && stream.live.target.native)stream.live.apply(L"");
         recording = finishing = false;
-        if (escape) UnregisterHotKey(hud.hwnd, discard);
-        escape = false;
+        releaseEsc();
         if (msg == Worker::error) {
             last=worker.recovery.empty()?stream.live.shown:worker.recovery;
             notify(last.empty()?s:L"听写中断，右键托盘可复制已识别文字");
@@ -307,6 +324,7 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
+            if(wp==releaseEscId){releaseEsc();return 0;}
             if(wp==update::timer){
                 if(!recording&&!keys.editing()){
                     SetTimer(w,update::timer,24*60*60*1000,nullptr);
@@ -372,8 +390,13 @@ int decodeFile(const wchar_t* path) {
     try {
         std::unique_ptr<FILE, decltype(&fclose)> wav(_wfopen(path,L"rb"), fclose);
         if (!wav) return 2;
-        auto output=GetStdHandle(STD_OUTPUT_HANDLE);
-        if (!output || output==INVALID_HANDLE_VALUE) return 3;
+        // Save an independent output handle before redirecting both the CRT
+        // and Win32. The vendor runtime logs during load and process teardown.
+        HANDLE output=nullptr;
+        if(!DuplicateHandle(GetCurrentProcess(),GetStdHandle(STD_OUTPUT_HANDLE),
+           GetCurrentProcess(),&output,0,FALSE,DUPLICATE_SAME_ACCESS))return 3;
+        struct Close{HANDLE file;~Close(){CloseHandle(file);}} close{output};
+        if(_fileno(stdout)>=0&&_fileno(stderr)>=0&&_dup2(_fileno(stderr),_fileno(stdout)))return 3;
         SetStdHandle(STD_OUTPUT_HANDLE,GetStdHandle(STD_ERROR_HANDLE));
         esr::Engine decoder;
         decoder.load();

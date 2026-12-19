@@ -112,7 +112,7 @@ try {
     $doc=Join-Path $tmp ($token+'.fodt')
     $exe=Join-Path $tmp 'ImeSolo.exe'
     Copy-Item -LiteralPath (Join-Path $PortableDir 'ImeSolo.exe') -Destination $exe
-    if(!$env:USE_VENDOR){Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse}
+    Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse
     $info.exeSHA256=(Get-FileHash -LiteralPath $exe).Hash
     $info.version=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
     Set-Content -LiteralPath (Join-Path $tmp 'ImeSolo.ini') -Value "[Keys]`r`nShortcut=369" -Encoding Ascii
@@ -162,6 +162,7 @@ try {
         if($info.tsf -notmatch 'b722b5d7' -or $info.layout -ne '08040804'){throw 'IME inactive'}
     }
     $desk.Run($doc,$Wav,$Repeats,$info.expected,$app.Id)
+    $info.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $tmp
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
     $info.pass=$true
 } catch {

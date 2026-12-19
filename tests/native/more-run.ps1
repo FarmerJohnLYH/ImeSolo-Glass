@@ -105,7 +105,7 @@ autocmd VimEnter * call feedkeys('i', 'nt')
     }
     $exe=Join-Path $tmp 'ImeSolo.exe'
     Copy-Item -LiteralPath (Join-Path $PortableDir 'ImeSolo.exe') -Destination $exe
-    if(!$env:USE_VENDOR){Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse}
+    Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse
     $info.exeSHA256=(Get-FileHash -LiteralPath $exe).Hash
     $info.version=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
     Set-Content -LiteralPath (Join-Path $tmp 'ImeSolo.ini') -Value "[Keys]`r`nShortcut=369" -Encoding Ascii
@@ -142,6 +142,7 @@ autocmd VimEnter * call feedkeys('i', 'nt')
     }
     if(![MoreDesktop]::ForegroundIs($EditorExe,$name)){throw 'Editor lost foreground after activating IME'}
     $desk.Run($doc,$Wav,$Repeats,$info.expected,$app.Id)
+    $info.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $tmp
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
     $info.pass=$true
 } catch {

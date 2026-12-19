@@ -19,6 +19,14 @@ try {
     if((Get-Process ImeSolo -ErrorAction SilentlyContinue)){throw 'Use an isolated desktop with ImeSolo exited'}
     $EditorExe=(Resolve-Path -LiteralPath $EditorExe).Path
     if((Split-Path $EditorExe -Leaf) -notin @('Code.exe','Kiro.exe','VSCodium.exe','Code - Insiders.exe')){throw 'Editor executable not supported'}
+    $kiro=(Split-Path $EditorExe -Leaf) -eq 'Kiro.exe'
+    if($kiro){
+        # Fresh Kiro profiles can display sign-in while the underlying file
+        # receives keystrokes. A successful save proves only the document path.
+        $info.testScope='document-only'
+        $info.authenticatedUiVerified=$false
+        $info.setupActivationAttempts=0
+    }
     $Wav=(Resolve-Path -LiteralPath $Wav).Path
     $info.editorVersion=[Diagnostics.FileVersionInfo]::GetVersionInfo($EditorExe).ProductVersion
     $info.audioSHA256=(Get-FileHash -LiteralPath $Wav).Hash
@@ -44,7 +52,7 @@ try {
     [IO.File]::WriteAllText($doc,'AB')
     $exe=Join-Path $tmp 'ImeSolo.exe'
     Copy-Item -LiteralPath (Join-Path $PortableDir 'ImeSolo.exe') -Destination $exe
-    if(!$env:USE_VENDOR){Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse}
+    Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse
     $info.exeSHA256=(Get-FileHash -LiteralPath $exe).Hash
     $info.version=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
     Set-Content -LiteralPath (Join-Path $tmp 'ImeSolo.ini') -Value "[Keys]`r`nShortcut=369" -Encoding Ascii
@@ -54,16 +62,21 @@ try {
     $argsList="--user-data-dir `"$profileDir`" --new-window --disable-extensions --disable-gpu --skip-welcome --skip-release-notes `"$doc`""
     $ide=Start-Process $EditorExe -ArgumentList $argsList -PassThru
     $until=[datetime]::UtcNow.AddSeconds(60)
-    $initialActivation=$false
+    $activateAfter=$until.AddSeconds(-49)
+    $attemptsLeft=if($kiro){3}else{1}
     while(![DictationDesktop]::ForegroundIs($EditorExe,$name)){
         # Setup only. After an earlier failed case, Windows can leave the
         # fixture behind Notepad. Activate only our uniquely named document.
-        if(!$initialActivation -and [datetime]::UtcNow -gt $until.AddSeconds(-49)){
+        # AppActivate can return true even when the foreground stays on the
+        # vendor test window. Re-check ForegroundIs on each setup attempt.
+        if($attemptsLeft -gt 0 -and [datetime]::UtcNow -gt $activateAfter){
             $matchesForTest=@(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($EditorExe)) -ErrorAction SilentlyContinue | Where-Object {
                 $_.MainWindowHandle -and $_.MainWindowTitle.Contains($name) -and $_.Path -eq $EditorExe
             })
             if($matchesForTest.Count -eq 1){
-                $initialActivation=$true
+                $attemptsLeft--
+                $activateAfter=[datetime]::UtcNow.AddSeconds(5)
+                if($kiro){$info.setupActivationAttempts++}
                 $info.setupActivation=(New-Object -ComObject WScript.Shell).AppActivate([int]$matchesForTest[0].Id)
             }
         }
@@ -83,6 +96,7 @@ try {
         if($info.tsf -notmatch 'b722b5d7' -or $info.layout -ne '08040804'){throw 'IME inactive'}
     }
     $desk.Run($doc,$Wav,$Repeats,$info.expected,$app.Id)
+    $info.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $tmp
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
     $info.pass=$true
 } catch {

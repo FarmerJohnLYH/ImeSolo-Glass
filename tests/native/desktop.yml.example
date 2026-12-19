@@ -5,7 +5,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [two, extra, rapid, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more]
+        options: [two, extra, rapid, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more, selfcheck]
         required: true
       runtime_tag:
         description: Version providing the original Portable runtime
@@ -24,13 +24,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y g++-mingw-w64-i686-posix
           bash test.sh
-          bash build.sh
+          bash tests/build-windows.sh
+          python3 -B tests/native/test_verify.py
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-candidate
           path: |
             build/ImeSolo.exe
             build/Glass.exe
+            build/UI.exe
+            build/UpdateTest.exe
           retention-days: 1
   test:
     needs: build
@@ -61,8 +64,13 @@ jobs:
       - name: Collect evidence and check results
         shell: pwsh
         run: |
-          ./tests/native/matrix.ps1 -Suite $env:SUITE
-          python tests/native/verify.py $env:SUITE observations
+          if ($env:SUITE -eq 'selfcheck') {
+            ./tests/native/selfcheck.ps1
+            python tests/native/verify-selfcheck.py observations build/ImeSolo.exe build/Glass.exe package.zip
+          } else {
+            ./tests/native/matrix.ps1 -Suite $env:SUITE
+            python tests/native/verify.py $env:SUITE observations
+          }
           if ($LASTEXITCODE) {throw 'Incomplete or failed desktop check'}
       - uses: actions/upload-artifact@v4
         if: always()
