@@ -30,6 +30,7 @@ class StatusOrb {
     } before;
     ULONGLONG settingsUntil=0,restoreUntil=0,settleUntil=0;
     State state=State::Idle,local=State::Idle;
+    int corrections=0;
     HWND settingsWindow{},voice{};
     DWORD voicePid{};
     PTP_WORK audioCheck{};
@@ -174,6 +175,10 @@ class StatusOrb {
             &&(open==1||open==2))return int(open);
         return 0;
     }
+    void scheduleModeCheck(DWORD ms){
+        settleUntil=GetTickCount64()+ms;
+        SetTimer(button,2,ms,nullptr);
+    }
     void restoreLanguage(){
         if(!restoreUntil)return;
         auto now=GetTickCount64();
@@ -183,19 +188,20 @@ class StatusOrb {
         // The TSF state may still match at key-down and then change when
         // Escape/Alt is released. Sample the settled state in the timer.
         if(now<settleUntil)return;
+        KillTimer(button,2);
         // Wait for the stop chord to be released. Send a single paired mode
         // key only if the same document still has a verified mismatch.
         for(int key=1;key<255;++key)if(GetAsyncKeyState(key)&0x8000)return;
         int current=readMode(before.window);
         if(!current)return;
         if(current!=before.mode&&before.same(bar)){
+            SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
             // A toolbar click activates iFlyInput. IMC_SETOPENSTATUS changes
             // the reported flag without changing how iFlyIME handles typing.
             INPUT pair[2]{};
             for(auto& k:pair){
                 k.type=INPUT_KEYBOARD;
-                k.ki.wVk=VK_LSHIFT;
-                k.ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
+                k.ki.wVk=VK_SHIFT;
             }
             pair[1].ki.dwFlags=KEYEVENTF_KEYUP;
             if(SendInput(2,pair,sizeof(INPUT))==1)SendInput(1,&pair[1],sizeof(INPUT));
@@ -206,12 +212,13 @@ class StatusOrb {
         if(state==State::Idle&&next!=State::Idle){
             snapshot();
             if(before.mode)english=before.mode==1;
+            SetPropW(button,L"ImeSolo.StartMode",HANDLE(INT_PTR(before.mode)));
         }else if(state!=State::Idle&&next==State::Idle){
             if(before.same(bar)){
                 english=before.mode==1;
                 auto now=GetTickCount64();
-                settleUntil=now+145;
                 restoreUntil=now+850;
+                scheduleModeCheck(240);
             }else{
                 before={};restoreUntil=0;
             }
@@ -312,7 +319,9 @@ class StatusOrb {
         if(self)try{
             switch(m){
             case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
-            case WM_TIMER:self->tick();return 0;
+            case WM_TIMER:
+                if(wp==2)KillTimer(w,2);
+                self->tick();return 0;
             case WM_LBUTTONUP:self->toggle();return 0;
             case WM_RBUTTONUP:
                 if(self->state==State::Idle){
@@ -331,7 +340,8 @@ class StatusOrb {
                 return 0;
             case WM_ENDSESSION:if(wp)self->restore();return 0;
             case WM_DESTROY:
-                KillTimer(w,1);self->restore();
+                KillTimer(w,1);KillTimer(w,2);self->restore();
+                RemovePropW(w,L"ImeSolo.StartMode");RemovePropW(w,L"ImeSolo.ModeCorrections");
                 RemovePropW(w,L"ImeSolo.OrbLang");RemovePropW(w,L"ImeSolo.OrbState");
                 self->button=nullptr;return 0;
             }

@@ -163,8 +163,13 @@ class ValidatorSelfTest(unittest.TestCase):
             editor = synthetic_editor(app, False)
             obs = editor["observations"]
             obs.update(stress=True, cancelCycles=10, passThrough=10, forcedModeChanges=1)
-            obs["trace"][1:1] = [f"{i} cycle {i}" for i in range(1, 11)] + [
-                "test Shift during capture IME=1"]
+            recorded = []
+            for i in range(1, 11):
+                recorded.append(f"{i} cycle {i}")
+                if i == 5:
+                    recorded.append("test Shift during capture IME=1")
+                recorded.append(f"{i} cancel-check {i} mode=2 label=1 corrections={int(i >= 5)}")
+            obs["trace"][1:1] = recorded
             self.write(app, editor)
             for stage in verify.STAGES:
                 self.png(app + "-" + stage)
@@ -175,6 +180,10 @@ class ValidatorSelfTest(unittest.TestCase):
             self.write("Kiro", editor)
             self.check(False, "stress")
             obs[field] = old
+
+        obs["trace"] = [x.replace("cancel-check 8 mode=2", "cancel-check 8 mode=1") for x in obs["trace"]]
+        self.write("Kiro", editor)
+        self.check(False, "stress")
 
     def test_long_requires_streaming_beyond_five_minutes(self):
         self.seed()

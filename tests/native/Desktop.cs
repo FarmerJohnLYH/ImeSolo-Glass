@@ -356,7 +356,9 @@ public sealed class DictationDesktop : IDisposable {
             }
             int state=OrbState();
             if(state!=lastOrbState){
-                trace.Add(clock.ElapsedMilliseconds+" orb="+state+" "+phase);
+                var suffix=stress?" startMode="+GetPropW(orb,"ImeSolo.StartMode").ToInt32()+
+                    " corrections="+GetPropW(orb,"ImeSolo.ModeCorrections").ToInt32():"";
+                trace.Add(clock.ElapsedMilliseconds+" orb="+state+" "+phase+suffix);
                 lastOrbState=state;
             }
             if(state==3&&(phase=="stop"||phase=="final"))orbBusy=true;
@@ -368,8 +370,20 @@ public sealed class DictationDesktop : IDisposable {
         do{Observe();Thread.Sleep(5);}while(clock.ElapsedMilliseconds<end);
         Observe();
     }
-    static void Down(byte k){keybd_event(k,0,0,UIntPtr.Zero);}
-    static void Up(byte k){keybd_event(k,0,2,UIntPtr.Zero);}
+    // Emit the real hardware scan code too. In particular Shift and Escape
+    // must not both look like a scan code of zero to the input method.
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint key,uint how);
+    static readonly bool zeroScan=Environment.GetEnvironmentVariable("IME_TEST_ZERO_SCAN")=="1";
+    static void PhysicalKey(byte k,bool release){
+        if(zeroScan){keybd_event(k,0,release?2u:0u,UIntPtr.Zero);return;}
+        uint scan=MapVirtualKeyW(k,4);
+        Check(scan!=0,"no scan code for "+k);
+        uint flags=release?2u:0u;
+        if((scan&0xff00)==0xe000)flags|=1;
+        keybd_event(k,(byte)(scan&255),flags,UIntPtr.Zero);
+    }
+    static void Down(byte k){PhysicalKey(k,false);}
+    static void Up(byte k){PhysicalKey(k,true);}
     void Chord(byte modifier,byte key,int hold){
         Observe();
         try {
@@ -435,6 +449,8 @@ public sealed class DictationDesktop : IDisposable {
             Delay(400);
             Check(!IsWindowVisible(tray)&&OrbState()==1,"cancel did not clear HUD");
             int current=ImeOpen(),shown=OrbLang();
+            trace.Add(clock.ElapsedMilliseconds+" cancel-check "+(i+1)+" mode="+current+" label="+shown+
+                " corrections="+GetPropW(orb,"ImeSolo.ModeCorrections").ToInt32());
             if(current!=dictationImeOpen||!MatchesLanguage(dictationImeOpen,shown)){
                 Delay(1200); // Retain late transitions as diagnostics. This round still fails.
                 Check(false,"IME not restored after cancel: current="+current+" label="+shown+" late="+ImeOpen()+" label="+OrbLang());
@@ -476,6 +492,7 @@ public sealed class DictationDesktop : IDisposable {
         hooks.Add(SetWinEventHook(3,4,IntPtr.Zero,callback,0,0,0));
         hooks.Add(SetWinEventHook(0x8005,0x8005,IntPtr.Zero,callback,0,0,0));
         Check(!hooks.Contains(IntPtr.Zero),"SetWinEventHook failed");
+        trace.Add(zeroScan ? "keys: virtual only" : "keys: VK and hardware scan code");
         clock.Start();
         Stage("position");Chord(0x11,0x24,25);Chord(0,0x27,25);Delay(250);
         if(stress)StressOverlay();

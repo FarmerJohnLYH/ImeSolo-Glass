@@ -40,6 +40,16 @@ if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
 | office | LibreOffice Writer | 对 FODT 做阶段性存盘并解析 XML。 |
 | more | Sublime Text、gVim | 隔离配置，检查真实写入。gVim 在插入状态运行。 |
 
+## 对比按键事件
+
+默认发送虚拟键码及对应的硬件扫描码。复现较早的自动化工具只传虚拟键码的场景时，在全新桌面执行以下命令。两种采集都必须通过相同的 10 轮语言、焦点、鼠标、录音与文本检查。不得把其中一种的结果记到另一种上。
+
+```powershell
+$env:IME_TEST_ZERO_SCAN='1'
+./tests/native/matrix.ps1 -Suite stress
+python tests/native/verify.py stress observations
+```
+
 ## 每次语音测试的验收条件
 
 - WAV 来自 [AISHELL-2 示例 ID0012W0162](https://huggingface.co/spaces/k2-fsa/automatic-speech-recognition/resolve/main/test_wavs/aishell2/ID0012W0162.wav)，SHA-256 为 `aacdc76fc8b37bc2bdd1c05a4bfd42a5ac3333a53c06088abe9814fb1e5e0912`。校验后由 WinMM 播放到 VB-CABLE，生产程序从虚拟麦克风捕获。短测重复两遍“立法机关采纳了第二种意见。”，总长 8.877 秒。
