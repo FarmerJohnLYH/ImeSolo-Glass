@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','long','firefox','shortcuts')]
+    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -14,7 +14,8 @@ if($Suite -eq 'legacy'){
     if(!(Test-Path './Glass.exe') -and !(Test-Path './build/Glass.exe')){throw 'Missing Glass.exe'}
     $env:CHECK_INSTALLED='1'
     $env:ORB_ENGLISH='0'
-    $env:STRESS_HUD=if($Suite -eq 'stress'){'1'}else{'0'}
+    $env:STRESS_HUD=if($Suite -in 'rapid','stress'){'1'}else{'0'}
+    $env:RAPID_ONLY=if($Suite -eq 'rapid'){'1'}else{'0'}
     $env:PROBE_IME=if($Suite -eq 'controls'){'1'}else{'0'}
     $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\Windows.SystemToast.StartupApp'
     New-Item $key -Force|Out-Null
@@ -50,6 +51,10 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60
+    $vendorState=Get-Content -Raw ./observations/vendor.json | ConvertFrom-Json
+    if($vendorState.stage -ne 'pass' -or !$vendorState.registered -or !$vendorState.typed){
+        throw "Blocked at iFlyIME setup ($($vendorState.stage)). No applications were tested."
+    }
     $env:USE_VENDOR='1'
 }
 
@@ -81,7 +86,7 @@ function Invoke-LiveCase([string]$Test,[string]$Application,[string]$Label) {
         } catch {Write-Warning "RESULT $Label$suffix FAIL $($_.Exception.Message)"}
     }
 }
-if($Suite -in 'two','legacy','stress','long'){
+if($Suite -in 'two','legacy','stress','rapid','long'){
     $names=if($Suite -eq 'long'){'Code'}else{'Code','Kiro'}
     foreach ($name in $names){
      try {

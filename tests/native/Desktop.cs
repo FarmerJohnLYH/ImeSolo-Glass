@@ -346,6 +346,14 @@ public sealed class DictationDesktop : IDisposable {
         if(!GetCursorPos(out now)||now.X!=mouse.X||now.Y!=mouse.Y)Fail("pointer moved");
         if(IsWindowVisible(tray)){overlaySamples++; if(phase=="start"||phase=="play")startOverlay=true; if(phase=="stop")stopOverlay=true;}
         if(checkOrb){
+            if(stress&&clock.ElapsedMilliseconds>=modePoll){
+                modePoll=clock.ElapsedMilliseconds+35;
+                int mode=ImeOpen(),label=OrbLang();
+                if(mode!=observedIme||label!=observedLabel){
+                    trace.Add(clock.ElapsedMilliseconds+" mode="+mode+" label="+label);
+                    observedIme=mode;observedLabel=label;
+                }
+            }
             int state=OrbState();
             if(state!=lastOrbState){
                 trace.Add(clock.ElapsedMilliseconds+" orb="+state+" "+phase);
@@ -380,8 +388,27 @@ public sealed class DictationDesktop : IDisposable {
         try{return File.ReadAllText(doc).TrimEnd('\n','\r');}
         catch(IOException){return "";}
     }
+    public long startReadyMs=-1;
+    void StartAndObserve(){
+        // The first start on a cold runner may be slower than one second.
+        // Send exactly one real chord. Observe() continues through Delay()
+        // so any focus, document or pointer change during startup fails.
+        Stage("start");
+        long at=clock.ElapsedMilliseconds;
+        Chord(0xa4,0x71,120);
+        while(checkOrb&&(OrbState()!=2||!IsWindowVisible(tray))){
+            Check(clock.ElapsedMilliseconds-at<5000,"Alt+F2 did not show the recording HUD and orb. Orb="+OrbState());
+            Delay(15);
+        }
+        startReadyMs=clock.ElapsedMilliseconds-at;
+        trace.Add(clock.ElapsedMilliseconds+" recording HUD and orb ready");
+        Delay((int)Math.Max(250L,1070L-startReadyMs));
+        started=true;
+    }
+    int observedIme=-99,observedLabel=-99;
+    long modePoll;
     public int cancelCycles,passThrough,forcedModeChanges;
-    public bool stress;
+    public bool stress,rapid;
     void StressOverlay(){
         // The provider's virtual desktop is 1024 x 768 with 40 px taskbar.
         // Arrange the pointer deliberately over the center of the non-activating
@@ -396,7 +423,7 @@ public sealed class DictationDesktop : IDisposable {
             var under=WindowFromPoint(mouse);
             Check(under!=IntPtr.Zero&&Owner(under)==Owner(frame),"HUD intercepted hit testing");
             passThrough++;
-            if(i==4){
+            if(i==4&&!rapid){
                 // Deliberately toggle the stock mode by tapping Shift in the test document.
                 Chord(0,0x10,70);Delay(330);
                 var during=ImeOpen();
@@ -407,7 +434,11 @@ public sealed class DictationDesktop : IDisposable {
             for(int t=0;t<50&&OrbState()!=1;t++)Delay(60);
             Delay(400);
             Check(!IsWindowVisible(tray)&&OrbState()==1,"cancel did not clear HUD");
-            Check(ImeOpen()==dictationImeOpen&&MatchesLanguage(dictationImeOpen,OrbLang()),"IME not restored after cancel");
+            int current=ImeOpen(),shown=OrbLang();
+            if(current!=dictationImeOpen||!MatchesLanguage(dictationImeOpen,shown)){
+                Delay(1200); // Retain late transitions as diagnostics. This round still fails.
+                Check(false,"IME not restored after cancel: current="+current+" label="+shown+" late="+ImeOpen()+" label="+OrbLang());
+            }
             Check(Text()=="AB","cancel altered the test document");
             cancelCycles++;
         }
@@ -435,6 +466,7 @@ public sealed class DictationDesktop : IDisposable {
         focus=info.focus;
         if(checkOrb)PrepareOrb();
         stress=checkOrb&&review&&Environment.GetEnvironmentVariable("STRESS_HUD")=="1";
+        rapid=stress&&Environment.GetEnvironmentVariable("RAPID_ONLY")=="1";
         if(stress){
             Check(SetCursorPos(GetSystemMetrics(0)/2,GetSystemMetrics(1)-91),"cannot position pointer");
             Thread.Sleep(150);
@@ -448,7 +480,7 @@ public sealed class DictationDesktop : IDisposable {
         Stage("position");Chord(0x11,0x24,25);Chord(0,0x27,25);Delay(250);
         if(stress)StressOverlay();
         Capture("01-position");
-        Stage("start");Chord(0xa4,0x71,120);Delay(950);started=true;
+        StartAndObserve();
         if(checkOrb||IsWindowVisible(tray))Capture("02-start");
         Stage("play");long at=clock.ElapsedMilliseconds;
         MM(waveOutWrite(outputHandle,header,hdrSize),"waveOutWrite");

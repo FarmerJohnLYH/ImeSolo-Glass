@@ -45,7 +45,6 @@ var now=Text();
             'public bool checkOrb,'='public bool manualCheckpoint,checkpoint; public bool checkOrb,'
             'var now=Text();'=$checkpoint
             ' autoSave '=' observed '
-            'Stage("start");Chord(0xa4,0x71,120);Delay(950);started=true;'='StartAndObserve();'
         }
         foreach($key in $patch.Keys){
             if(!$src.Contains($key)){throw "Incompatible Desktop.cs: $key"}
@@ -68,23 +67,7 @@ public sealed partial class MoreDesktop {
         if(yes==IntPtr.Zero||no==IntPtr.Zero||Owner(no)!=pid||!IsWindowVisible(no))return false;
         return PostButton(no,0xf5,IntPtr.Zero,IntPtr.Zero); // BM_CLICK on IDNO
     }
-    public long startReadyMs=-1;
-    void StartAndObserve(){
-        // The first start on a cold runner may be slower than one second.
-        // Send exactly one real chord. Observe() continues through Delay()
-        // so any focus, document or pointer change during startup fails.
-        Stage("start");
-        long at=clock.ElapsedMilliseconds;
-        Chord(0xa4,0x71,120);
-        while(OrbState()!=2||!IsWindowVisible(tray)){
-            Check(clock.ElapsedMilliseconds-at<5000,"Alt+F2 did not show the recording HUD and orb. Orb="+OrbState());
-            Delay(15);
-        }
-        startReadyMs=clock.ElapsedMilliseconds-at;
-        trace.Add(clock.ElapsedMilliseconds+" recording HUD and orb ready");
-        Delay((int)Math.Max(250L,1070L-startReadyMs));
-        started=true;
-    }
+
 }
 '@
         Add-Type -TypeDefinition $src

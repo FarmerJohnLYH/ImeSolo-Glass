@@ -21,6 +21,7 @@ SUITES = {
     "more": ("Sublime", "gVim"),
     "orb": ("orb",),
     "stress": ("Code", "Kiro"),
+    "rapid": ("Code", "Kiro"),
     "long": ("Code-5min",),
     "firefox": ("Web-Firefox-Input",),
     "shortcuts": ("shortcuts",),
@@ -163,15 +164,20 @@ def verify_trace(o, expected, suite):
     if suite == "long":
         require(any(t > 300000 and len(text) > len(expected) // 2 for t, text in updates),
                 "no continued streaming after five minutes")
-    if suite == "stress":
+    if suite in ("stress", "rapid"):
         flags(o, "stress")
         require(integer(o, "cancelCycles") == integer(o, "passThrough") == 10,
                 "expected ten cancels with HUD click-through")
         require([e for _, e in entries if e.startswith("cycle ")] ==
                 [f"cycle {i}" for i in range(1, 11)], "missing stress cycles")
-        require(integer(o, "forcedModeChanges") == 1 and
-                f"test Shift during capture IME={3-o['dictationImeOpen']}" in o["trace"],
-                "Shift did not exercise a real IME mode change")
+        if suite == "rapid":
+            flags(o, "rapid")
+            require(integer(o, "forcedModeChanges") == 0 and
+                    not any(t.startswith("test Shift") for t in o["trace"]), "unexpected Shift manipulation")
+        else:
+            require(integer(o, "forcedModeChanges") == 1 and
+                    f"test Shift during capture IME={3-o['dictationImeOpen']}" in o["trace"],
+                    "Shift did not exercise a real IME mode change")
     return updates[0][0], len(updates)
 
 

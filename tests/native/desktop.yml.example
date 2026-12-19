@@ -5,7 +5,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [two, extra, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more]
+        options: [two, extra, rapid, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more]
         required: true
       runtime_tag:
         description: Version providing the original Portable runtime

@@ -28,7 +28,7 @@ class StatusOrb {
                 GetGUIThreadInfo(thread,&g)&&g.hwndFocus==focus&&!g.hwndMenuOwner;
         }
     } before;
-    ULONGLONG modeReady=0,settingsUntil=0,restoreUntil=0;
+    ULONGLONG settingsUntil=0,restoreUntil=0,settleUntil=0;
     State state=State::Idle,local=State::Idle;
     HWND settingsWindow{},voice{};
     DWORD voicePid{};
@@ -132,23 +132,37 @@ class StatusOrb {
             SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         last=0;over=false;
     }
-    bool stockButton(int tenths){
+    bool stockMicrophone(){
         if(!ok()||!IsWindowVisible(bar))return false;
         RECT rc{};if(!GetClientRect(bar,&rc)||!rc.bottom)return false;
         int h=rc.bottom;
         // Address only the verified vendor toolbar. Do not move the mouse or
         // inject Shift into the foreground application to change its IME.
-        LPARAM pt=MAKELPARAM(MulDiv(h,tenths,10),h/2);
+        LPARAM pt=MAKELPARAM(MulDiv(h,34,10),h/2);
         PostMessageW(bar,WM_MOUSEMOVE,0,pt);
         bool sent=PostMessageW(bar,WM_LBUTTONDOWN,MK_LBUTTON,pt)!=FALSE;
         bool up=PostMessageW(bar,WM_LBUTTONUP,0,pt)!=FALSE;
         PostMessageW(bar,WM_MOUSELEAVE,0,0);
         return sent&&up;
     }
+    void snapshot(){
+        restoreUntil=settleUntil=0;before={};
+        before.window=GetForegroundWindow();
+        before.thread=GetWindowThreadProcessId(before.window,&before.process);
+        GUITHREADINFO g{};g.cbSize=sizeof g;
+        if(before.thread&&GetGUIThreadInfo(before.thread,&g))before.focus=g.hwndFocus;
+        before.toolbar=bar;
+        before.mode=readMode(before.window);
+    }
     void toggle(){
-        if(state!=State::Idle||!stockButton(16))return;
-        english=!english;modeReady=GetTickCount64()+120;
-        redraw();
+        if(state!=State::Idle||!ok())return;
+        snapshot();
+        if(!before.same(bar)){before={};return;}
+        // Route a deliberate click through the same verified input context.
+        // Do not activate an external toolbar or assume the click succeeded.
+        before.mode=3-before.mode;
+        restoreUntil=GetTickCount64()+700;
+        restoreLanguage();
     }
     int readMode(HWND fg)const{
         if(!fg||fg==bar||fg==button||fg==controller)return 0;
@@ -164,8 +178,11 @@ class StatusOrb {
         if(!restoreUntil)return;
         auto now=GetTickCount64();
         if(now>=restoreUntil||!before.same(bar)){
-            before={};restoreUntil=0;modeReady=0;return;
+            before={};restoreUntil=0;return;
         }
+        // The TSF state may still match at key-down and then change when
+        // Escape/Alt is released. Sample the settled state in the timer.
+        if(now<settleUntil)return;
         // Wait for the stop chord to be released. Send a single paired mode
         // key only if the same document still has a verified mismatch.
         for(int key=1;key<255;++key)if(GetAsyncKeyState(key)&0x8000)return;
@@ -182,31 +199,26 @@ class StatusOrb {
             }
             pair[1].ki.dwFlags=KEYEVENTF_KEYUP;
             if(SendInput(2,pair,sizeof(INPUT))==1)SendInput(1,&pair[1],sizeof(INPUT));
-            modeReady=now+220;
-        }else modeReady=0;
+        }
         before={};restoreUntil=0;
     }
     void language(State next){
         if(state==State::Idle&&next!=State::Idle){
-            restoreUntil=0;before={};
-            before.window=GetForegroundWindow();
-            before.thread=GetWindowThreadProcessId(before.window,&before.process);
-            GUITHREADINFO g{};g.cbSize=sizeof g;
-            if(before.thread&&GetGUIThreadInfo(before.thread,&g))before.focus=g.hwndFocus;
-            before.toolbar=bar;
-            before.mode=readMode(before.window);
+            snapshot();
             if(before.mode)english=before.mode==1;
         }else if(state!=State::Idle&&next==State::Idle){
-            if(before.same(bar)&&readMode(before.window)!=before.mode){
+            if(before.same(bar)){
                 english=before.mode==1;
-                restoreUntil=modeReady=GetTickCount64()+1000;
+                auto now=GetTickCount64();
+                settleUntil=now+145;
+                restoreUntil=now+850;
             }else{
-                before={};restoreUntil=modeReady=0;
+                before={};restoreUntil=0;
             }
         }
         state=next;
         if(state==State::Idle)restoreLanguage();
-        if(state==State::Idle&&GetTickCount64()>=modeReady){
+        if(state==State::Idle&&!restoreUntil){
             int mode=readMode(GetForegroundWindow());
             if(mode)english=mode==1;
         }
@@ -326,7 +338,7 @@ class StatusOrb {
     }
 public:
     static constexpr UINT openSettings=WM_APP+132;
-    bool stockVoice(){return state==State::Idle&&stockButton(34);}
+    bool stockVoice(){return state==State::Idle&&stockMicrophone();}
     void start(HWND host){
         controller=host;
         WNDCLASSW c{}; c.lpfnWndProc=proc;c.hInstance=GetModuleHandleW(nullptr);

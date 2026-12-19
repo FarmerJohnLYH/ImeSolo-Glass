@@ -141,6 +141,22 @@ class ValidatorSelfTest(unittest.TestCase):
             self.check(False, "shortcuts")
             self.png("hot-" + label)
 
+    def test_rapid_requires_no_forced_change(self):
+        self.seed()
+        for app in ("Code", "Kiro"):
+            editor = synthetic_editor(app, False)
+            obs = editor["observations"]
+            obs.update(stress=True, rapid=True, cancelCycles=10, passThrough=10, forcedModeChanges=0)
+            obs["trace"][1:1] = [f"{i} cycle {i}" for i in range(1, 11)]
+            self.write(app, editor)
+            for stage in verify.STAGES:
+                self.png(app + "-" + stage)
+        self.check(True, "rapid")
+        self.check(False, "stress")
+        obs["forcedModeChanges"] = 1
+        self.write("Kiro", editor)
+        self.check(False, "rapid")
+
     def test_stress_requires_ten_cycles_and_a_real_change(self):
         self.seed()
         for app in ("Code", "Kiro"):
