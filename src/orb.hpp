@@ -210,26 +210,17 @@ class StatusOrb {
             else SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
             // A toolbar click activates iFlyInput. IMC_SETOPENSTATUS changes
             // the reported flag without changing how iFlyIME handles typing.
-            // Chromium can defer the modifier transition until the next
-            // actual key, resetting the language on Esc or the first packet.
-            // Finish that sequence now with the existing non-text Alt mask.
-            // Native controls expect a standard standalone Shift scan pair.
-            wchar_t cls[64]{};
-            if(!GetClassNameW(pending.window,cls,64))return;
-            bool chromium=_wcsnicmp(cls,L"Chrome_WidgetWin_",17)==0;
+            // End the modifier sequence with the same non-text VK as the
+            // Alt hotkey path. No pointer move, menu activation or document edit.
             INPUT keys[4]{};
             for(auto& k:keys)k.type=INPUT_KEYBOARD;
+            keys[0].ki.wVk=keys[1].ki.wVk=VK_SHIFT;
             keys[0].ki.wScan=keys[1].ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
-            if(chromium){
-                keys[0].ki.wVk=keys[1].ki.wVk=VK_SHIFT;
-                keys[2].ki.wVk=keys[3].ki.wVk=0xe8;
-            }else keys[0].ki.dwFlags=keys[1].ki.dwFlags=KEYEVENTF_SCANCODE;
-            keys[1].ki.dwFlags|=KEYEVENTF_KEYUP;
-            keys[3].ki.dwFlags=KEYEVENTF_KEYUP;
-            UINT count=chromium?4:2;
-            UINT sent=SendInput(count,keys,sizeof(INPUT));
+            keys[2].ki.wVk=keys[3].ki.wVk=0xe8;
+            keys[1].ki.dwFlags=keys[3].ki.dwFlags=KEYEVENTF_KEYUP;
+            UINT sent=SendInput(4,keys,sizeof(INPUT));
             if(sent%2)SendInput(1,&keys[sent],sizeof(INPUT));
-            if(sent==count&&!pending.confirm&&GetLastInputInfo(&input)){
+            if(sent==4&&!pending.confirm&&GetLastInputInfo(&input)){
                 pending.confirm=pending.watchInput=true;
                 pending.injectedAt=input.dwTime;
                 scheduleModeCheck(110);
@@ -392,8 +383,8 @@ public:
         if(button&&SetTimer(button,1,200,nullptr))tick();
     }
     // Electron can defer an IME change until the next Unicode packet.
-    // Skip this unless the process has switched modes before and the
-    // original target is still active with the expected mode.
+    // Watch that single delivery only if a recent restoration left the
+    // same editing context in the correct starting mode before we typed.
     bool watchWrite() const{
         return button && corrections && state==State::Recording && !restoreUntil &&
             before.same(bar) && readMode(before.window)==before.mode;
