@@ -331,10 +331,14 @@ try {
     [VendorProbe]::Key($note.Id,32)
     Start-Sleep -Milliseconds 700
     # The first composition can still be committing when the initial read returns.
-    $until=[DateTime]::UtcNow.AddSeconds(2)
+    # An unresponsive Edit is an incomplete observation, not committed text.
+    # Retry the read only. Never retype or change foreground on a timeout.
+    $until=[DateTime]::UtcNow.AddSeconds(6)
+    $state.noteReads=0
     do {
+        $state.noteReads++
         $state.note=[VendorProbe]::ReadNote($note.Id)
-        if($state.note -eq '你好' -or $state.note -notin @('你','')){break}
+        if($state.note -eq '你好' -or $state.note -notin @('你','','(edit timeout)')){break}
         Start-Sleep -Milliseconds 80
     } while([DateTime]::UtcNow -lt $until)
     $state.typed=($state.switched -and $state.note -eq '你好')

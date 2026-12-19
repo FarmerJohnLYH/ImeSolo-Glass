@@ -551,7 +551,13 @@ public sealed class DictationDesktop : IDisposable {
             Check(GetForegroundWindow()==frame&&Caption(frame).Contains(title),"wrong target before language probe");
             foreach(byte key in new byte[]{78,73,72,65,79,32}){Chord(0,key,45);Delay(60);}
             Delay(850);
+            // Autosave may replace the file while the probe opens it. Wait only
+            // for a complete read, never accept a different committed string.
             string committed=Text();
+            for(int i=0;i<40&&(committed.Length==0||committed==marker);i++){
+                Delay(40);
+                committed=Text();
+            }
             trace.Add(clock.ElapsedMilliseconds+" typed NIHAO: "+committed);
             Check(committed=="A"+expected+"7"+(dictationImeOpen==2?"你好":"nihao ")+"B","actual input language after dictation");
             Check(MatchesLanguage(dictationImeOpen,OrbLang())&&ImeOpen()==dictationImeOpen,"mode drift after typing");
