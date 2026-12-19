@@ -1,4 +1,3 @@
-The MIT license covers ImeSolo's own code and artwork only.
-The iFLYTEK runtime, speech models and associated third-party binaries in runtime/
-are not MIT-licensed and are not part of this source repository.
-Use and redistribution of those components require appropriate permission.
+Copyright (c) 2026 FarmerJohnLYH. All rights reserved.
+
+The iFLYTEK runtime, models and other third-party components remain the property of their respective owners. No third-party redistribution rights are granted here.
