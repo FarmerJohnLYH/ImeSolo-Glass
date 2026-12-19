@@ -229,6 +229,9 @@ def orb(folder, d):
         flags(row, "pass focus pointerStable liveVisible modeStable")
         name = row["name"]
         en = name.startswith("en-")
+        if name.endswith("-esc"):
+            require(row["flipped"].endswith(" open=2" if en else " open=1"),
+                    name + ": failed to force opposite language")
         require(row["before"] == row["after"] == row["during"] == frames[name + "-live"]["mode"] and
                 row["langBefore"] == row["langAfter"] == (2 if en else 1) and
                 row["live"] == 2 and row["idle"] == 1 and row["textBefore"] == row["textAfter"] and
@@ -239,7 +242,7 @@ def orb(folder, d):
             d["settingsFace"] in (-1, 1) and d["settingsSamples"] and
             d["settingsInvalidCount"] == d["settingsExposedCount"] == 0, "settings launch or bar exposure")
     for sample in d["settingsSamples"]:
-        require(sample["invalid"] is False and sample["exposed"] is False and
+        require(sample["orb"] is True and sample["invalid"] is False and sample["exposed"] is False and
                 sample["bar"] in (-1, 1) and sample["face"] in ((-1, 1) if d.get("face") else (-3,)),
                 "invalid settings sample")
     png(folder, "orb-04-input")
@@ -274,6 +277,7 @@ def main():
                 d = load(folder, name)
                 if name == "orb":
                     detail = orb(folder, d)
+                    builds.add(d["exeSHA256"].lower())
                 elif name == "shortcuts":
                     detail = shortcuts(folder, d)
                     builds.add(d["exeSHA256"].lower())

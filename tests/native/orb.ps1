@@ -172,7 +172,7 @@ public static class OrbProbe {
     }
 }
 '@
-$report=[ordered]@{pass=$false;geometry=$false;english=$false;chinese=$false;settings=$false;dictations=@();focus=$false;frames=@()}
+$report=[ordered]@{exeSHA256=(Get-FileHash $exe).Hash;pass=$false;geometry=$false;english=$false;chinese=$false;settings=$false;dictations=@();focus=$false;frames=@()}
 $app=$null
 function Get-Bar {
     [VendorProbe]::Windows() | Where-Object {
@@ -332,7 +332,8 @@ function Test-InputSettings {
         $report.settingsHiddenCount=@($report.settingsSamples | Where-Object { $_.bar -eq -1 -or $_.face -eq -1 }).Count
         $report.settingsExposedCount=@($report.settingsSamples | Where-Object exposed).Count
         $report.settingsInvalidCount=@($report.settingsSamples | Where-Object invalid).Count
-        $report.settingsFolded=$report.settingsSamples.Count -gt 0 -and $report.settingsInvalidCount -eq 0 -and
+        $report.settingsOrbHiddenCount=@($report.settingsSamples | Where-Object {!$_.orb}).Count
+        $report.settingsFolded=$report.settingsOrbHiddenCount -eq 0 -and $report.settingsSamples.Count -gt 0 -and $report.settingsInvalidCount -eq 0 -and
             $report.settingsExposedCount -eq 0 -and $report.settingsBar -eq 1 -and
             (!$report.face -or $report.settingsFace -eq 1) -and [bool]$report.settingsOrb
         $report.settings=$report.settingsFolded -and $report.settingsCaptured

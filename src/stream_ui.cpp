@@ -15,7 +15,7 @@
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi, stockVoice };
 
 class App {
     update::Manager updates;
@@ -89,6 +89,7 @@ class App {
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
         if(!ai.output.empty())AppendMenuW(m,MF_ENABLED,copyAi,L"复制润色结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        if(!ifly::folder().empty())AppendMenuW(m,flags,stockVoice,L"讯飞原版语音输入");
         ifly::add(m,flags);
         std::wstring aiLabel=L"AI 润色";
         if(!aiStatus.empty())aiLabel+=L" · "+aiStatus;
@@ -109,11 +110,15 @@ class App {
         if (id) command(id);
     }
     void command(int id) {
+        if(id==stockVoice){
+            if(!recording&&!orb.stockVoice())notify(L"请先切换到讯飞输入法");
+            return;
+        }
         if(auto arg=ifly::args(id)){
             auto dir=ifly::folder(),file=dir+L"iFlyIMEConfig.exe";
             if(dir.empty())return;
             try{esr::verify(file.c_str(),"e8254b734036e6573f0d23a29efb38e887251adf0f3ecb6b4a9d23540b28fbfc");}
-            catch(...){notify(L"版本不同，请从讯飞状态栏打开设置");return;}
+            catch(...){notify(L"请检查讯飞输入法版本，当前适配 3.0.1756");return;}
             auto cmd=L"\""+file+L"\" "+arg;
             STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
             if(CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){
@@ -212,6 +217,9 @@ class App {
             return 0;
         }
         switch (msg) {
+        case StatusOrb::openSettings:
+            if(!recording)command(ifly::correct);
+            return 0;
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
             if (recording && !finishing) {hud.meter(int(wp));orb.meter(int(wp));}
@@ -267,7 +275,7 @@ class App {
             tray.uCallbackMessage = trayMessage;
             lstrcpyW(tray.szTip, L"ImeSolo");
             if (!Shell_NotifyIconW(NIM_ADD, &tray)) return -1;
-            orb.start();
+            orb.start(w);
             if (!keys.start(w)) {
                 hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
             }

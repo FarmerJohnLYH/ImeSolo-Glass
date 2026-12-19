@@ -34,7 +34,7 @@ if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
 | shortcuts | 快捷键设置 | 默认 F9，保存 Alt+F2，真实占用 Ctrl+Shift+Y、保留键 F12 均不覆盖旧键，试按后再改为 Ctrl+Shift+W，重开核对。 |
 | editors | VSCodium、VS Code Insiders | 真实 Electron 编辑器和自动保存文档。 |
 | classic | SciTE、Notepad4、Notepad3、Notepad2、AkelPad、WordPad | 核对前台进程、完整路径和文档标题，读取编辑控件或中间存盘。WordPad 用 RTF。 |
-| web | Edge 单行、嵌套富文本，Chrome 可编辑区域、iframe、CodeMirror 5 | 真实浏览器的本地测试文档。Firefox 如可用也采集，单独验收。 |
+| web | Edge 单行、嵌套富文本，Chrome 可编辑区域、iframe、CodeMirror 5 | 真实浏览器的本地测试文档。Firefox 另用下一组单独验收。 |
 | firefox | Firefox 单行输入 | 真正 End 键定位完成后再开始，额外校验 DOM 失焦记录、光标和最终值。 |
 | office | LibreOffice Writer | 对 FODT 做阶段性存盘并解析 XML。 |
 | more | Sublime Text、gVim | 隔离配置，检查真实写入。gVim 在插入状态运行。 |

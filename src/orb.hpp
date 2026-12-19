@@ -6,9 +6,6 @@
 #include "native_mic.hpp"
 #include <atomic>
 #include <imm.h>
-#ifndef IMC_GETCONVERSIONMODE
-#define IMC_GETCONVERSIONMODE 0x0001
-#endif
 #include <shellapi.h>
 
 // A single click target attached to the vendor's actual floating language bar.
@@ -17,10 +14,23 @@ class StatusOrb {
     using State=status::State;
     HWND button{},bar{};
     DWORD pid{};
-    bool expanded=false,over=false,english=false;
-    ULONGLONG dismiss=0;
+    HWND controller{};
+    bool over=false,english=false;
+    // Keep the snapshot separate from the live icon and from the tray state.
+    struct Session {
+        HWND window{},focus{},toolbar{};
+        DWORD thread{},process{};
+        int mode{};
+        bool same(HWND target)const{
+            if(!mode||!focus||!window||toolbar!=target||window!=GetForegroundWindow())return false;
+            GUITHREADINFO g{};g.cbSize=sizeof g;DWORD id=0;
+            return GetWindowThreadProcessId(window,&id)==thread&&id==process&&
+                GetGUIThreadInfo(thread,&g)&&g.hwndFocus==focus&&!g.hwndMenuOwner;
+        }
+    } before;
+    ULONGLONG modeReady=0,settingsUntil=0,restoreUntil=0;
     State state=State::Idle,local=State::Idle;
-    HWND voice{};
+    HWND settingsWindow{},voice{};
     DWORD voicePid{};
     PTP_WORK audioCheck{};
     std::atomic<bool> querying{false};
@@ -102,7 +112,7 @@ class StatusOrb {
         auto matches=[&](HWND w){
             RECT r{};DWORD p=0;
             return w&&w!=bar&&GetWindowThreadProcessId(w,&p)&&p==pid&&
-                IsWindowVisible(w)&&GetWindowRect(w,&r)&&EqualRect(&r,&target)&&
+                (w==artClip.window||IsWindowVisible(w))&&GetWindowRect(w,&r)&&EqualRect(&r,&target)&&
                 !GetWindowTextLengthW(w);
         };
         if(matches(artClip.window))return artClip.window;
@@ -122,35 +132,83 @@ class StatusOrb {
             SWP_HIDEWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         last=0;over=false;
     }
-    void expand(){
-        if(!ok()||!IsWindowVisible(bar)||state!=State::Idle)return;
-        hide();restore();expanded=true;dismiss=GetTickCount64()+1200;
+    bool stockButton(int tenths){
+        if(!ok()||!IsWindowVisible(bar))return false;
+        RECT rc{};if(!GetClientRect(bar,&rc)||!rc.bottom)return false;
+        int h=rc.bottom;
+        // Address only the verified vendor toolbar. Do not move the mouse or
+        // inject Shift into the foreground application to change its IME.
+        LPARAM pt=MAKELPARAM(MulDiv(h,tenths,10),h/2);
+        PostMessageW(bar,WM_MOUSEMOVE,0,pt);
+        bool sent=PostMessageW(bar,WM_LBUTTONDOWN,MK_LBUTTON,pt)!=FALSE;
+        bool up=PostMessageW(bar,WM_LBUTTONUP,0,pt)!=FALSE;
+        PostMessageW(bar,WM_MOUSELEAVE,0,0);
+        return sent&&up;
     }
     void toggle(){
-        if(!ok()||!IsWindowVisible(bar)||state!=State::Idle)return;
-        RECT rc{};if(!GetClientRect(bar,&rc))return;
-        int h=rc.bottom;
-        // StatusWnd.xml uses the first tool after the vendor logo for 中/英.
-        LPARAM pt=MAKELPARAM(MulDiv(h,16,10),h/2);
-        PostMessageW(bar,WM_MOUSEMOVE,0,pt);
-        PostMessageW(bar,WM_LBUTTONDOWN,MK_LBUTTON,pt);
-        PostMessageW(bar,WM_LBUTTONUP,0,pt);
-        PostMessageW(bar,WM_MOUSELEAVE,0,0);
-        english=!english;
+        if(state!=State::Idle||!stockButton(16))return;
+        english=!english;modeReady=GetTickCount64()+120;
         redraw();
     }
-    void language(){
-        HWND fg=GetForegroundWindow();if(!fg||fg==bar||fg==button)return;
-        HWND im=ImmGetDefaultIMEWnd(fg);if(!im)return;
-        DWORD_PTR open=0,mode=0;
-        constexpr WPARAM getOpen=0x0005; // IMC_GETOPENSTATUS
-        if(SendMessageTimeoutW(im,WM_IME_CONTROL,getOpen,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&open)&&open<=2){
-            // iFly 3.0.1756 returns 2 for 中 and 1 for 英 on its TSF profile.
-            english=open!=2;return;
+    int readMode(HWND fg)const{
+        if(!fg||fg==bar||fg==button||fg==controller)return 0;
+        HWND im=ImmGetDefaultIMEWnd(fg);if(!im)return 0;
+        DWORD_PTR open=0;
+        // 3.0.1756 reports 2 for Chinese, 1 for English. The conversion-mode
+        // flag alone is identical in both modes. Never toggle on a timeout.
+        if(SendMessageTimeoutW(im,WM_IME_CONTROL,5,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&open)
+            &&(open==1||open==2))return int(open);
+        return 0;
+    }
+    void restoreLanguage(){
+        if(!restoreUntil)return;
+        auto now=GetTickCount64();
+        if(now>=restoreUntil||!before.same(bar)){
+            before={};restoreUntil=0;modeReady=0;return;
         }
-        if(SendMessageTimeoutW(im,WM_IME_CONTROL,IMC_GETCONVERSIONMODE,0,
-                              SMTO_ABORTIFHUNG|SMTO_BLOCK,25,&mode)&&mode!=DWORD_PTR(-1)){
-            english=(mode&IME_CMODE_NATIVE)==0;
+        // Wait for the stop chord to be released. Send a single paired mode
+        // key only if the same document still has a verified mismatch.
+        for(int key=1;key<255;++key)if(GetAsyncKeyState(key)&0x8000)return;
+        int current=readMode(before.window);
+        if(!current)return;
+        if(current!=before.mode&&before.same(bar)){
+            // A toolbar click activates iFlyInput. IMC_SETOPENSTATUS changes
+            // the reported flag without changing how iFlyIME handles typing.
+            INPUT pair[2]{};
+            for(auto& k:pair){
+                k.type=INPUT_KEYBOARD;
+                k.ki.wVk=VK_LSHIFT;
+                k.ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
+            }
+            pair[1].ki.dwFlags=KEYEVENTF_KEYUP;
+            if(SendInput(2,pair,sizeof(INPUT))==1)SendInput(1,&pair[1],sizeof(INPUT));
+            modeReady=now+220;
+        }else modeReady=0;
+        before={};restoreUntil=0;
+    }
+    void language(State next){
+        if(state==State::Idle&&next!=State::Idle){
+            restoreUntil=0;before={};
+            before.window=GetForegroundWindow();
+            before.thread=GetWindowThreadProcessId(before.window,&before.process);
+            GUITHREADINFO g{};g.cbSize=sizeof g;
+            if(before.thread&&GetGUIThreadInfo(before.thread,&g))before.focus=g.hwndFocus;
+            before.toolbar=bar;
+            before.mode=readMode(before.window);
+            if(before.mode)english=before.mode==1;
+        }else if(state!=State::Idle&&next==State::Idle){
+            if(before.same(bar)&&readMode(before.window)!=before.mode){
+                english=before.mode==1;
+                restoreUntil=modeReady=GetTickCount64()+1000;
+            }else{
+                before={};restoreUntil=modeReady=0;
+            }
+        }
+        state=next;
+        if(state==State::Idle)restoreLanguage();
+        if(state==State::Idle&&GetTickCount64()>=modeReady){
+            int mode=readMode(GetForegroundWindow());
+            if(mode)english=mode==1;
         }
     }
     void paint(glass::Canvas& c){
@@ -190,23 +248,30 @@ class StatusOrb {
             restore();bar=FindWindowW(L"BaseGui",L"StatusView");
             if(!bar||!vendor(bar,L"iFlyInput.exe")){bar=nullptr;hide();return;}
             GetWindowThreadProcessId(bar,&pid);
-            expanded=false;
+            before={};state=State::Idle;
+        }
+        // Keep the compact surface visible while the settings page is
+        // foreground and while the input context is being recreated on close.
+        // Only track a settings window opened through this button.
+        if(settingsUntil){
+            HWND fg=GetForegroundWindow();
+            auto now=GetTickCount64();
+            if(fg&&((fg==settingsWindow&&IsWindow(fg))||
+                (fg!=settingsWindow&&vendor(fg,L"iFlyIMEConfig.exe")))){
+                settingsWindow=fg;
+                settingsUntil=now+1500;
+            }else if(now>=settingsUntil){
+                settingsUntil=0;settingsWindow=nullptr;
+            }
         }
         RECT r{};
         if(!IsWindowVisible(bar)||!GetWindowRect(bar,&r)||r.right<=r.left||r.bottom<=r.top){
-            expanded=false;hide();restore();return;
+            // The stock app hides and shows both windows when opening its
+            // settings. Keep their regions empty across that transition.
+            if(settingsUntil&&state==State::Idle)return;
+            before={};state=State::Idle;hide();return;
         }
-        state=local!=State::Idle?local:nativeSpeech()?State::Recording:State::Idle;
-        if(expanded){
-            if(state==State::Idle){
-                POINT p{};GetCursorPos(&p);
-                auto now=GetTickCount64();
-                if(PtInRect(&r,p))dismiss=now+1200;
-                if(now<dismiss)return;
-            }
-            expanded=false;
-        }
-        if(state==State::Idle)language();
+        language(local!=State::Idle?local:nativeSpeech()?State::Recording:State::Idle);
         auto dpi=GetDpiForWindow(bar);
         if(!dpi)dpi=96;
         int size=MulDiv(24,dpi,96);
@@ -235,7 +300,12 @@ class StatusOrb {
             case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
             case WM_TIMER:self->tick();return 0;
             case WM_LBUTTONUP:self->toggle();return 0;
-            case WM_RBUTTONUP:self->expand();return 0;
+            case WM_RBUTTONUP:
+                if(self->state==State::Idle){
+                    self->settingsUntil=GetTickCount64()+2500;
+                    PostMessageW(self->controller,openSettings,0,0);
+                }
+                return 0;
             case WM_MOUSEMOVE:
                 if(!self->over){
                     TRACKMOUSEEVENT tm{sizeof tm,TME_LEAVE,w,0};
@@ -255,7 +325,10 @@ class StatusOrb {
         return DefWindowProcW(w,m,wp,lp);
     }
 public:
-    void start(){
+    static constexpr UINT openSettings=WM_APP+132;
+    bool stockVoice(){return state==State::Idle&&stockButton(34);}
+    void start(HWND host){
+        controller=host;
         WNDCLASSW c{}; c.lpfnWndProc=proc;c.hInstance=GetModuleHandleW(nullptr);
         c.hCursor=LoadCursorW(nullptr,IDC_HAND);c.lpszClassName=L"ImeSolo.Orb";
         if(!RegisterClassW(&c))return;

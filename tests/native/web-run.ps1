@@ -15,9 +15,8 @@ if($FirefoxOnly -or $env:FIREFOX_ONLY -eq '1'){
     $FirefoxOnly=$true
     $webCases=[ordered]@{}
     if(!(Test-Path -LiteralPath $webBrowsers.Firefox)){throw 'Firefox is required for the requested run'}
+    $webCases.Add('FirefoxInput','Firefox')
 }
-if(Test-Path -LiteralPath $webBrowsers.Firefox){$webCases.Add('FirefoxInput','Firefox')}
-else{Write-Host 'RESULT FirefoxInput SKIP missing Firefox'}
 foreach($surfaceName in $webCases.Keys){
     $engine=$webCases[$surfaceName]
     $kind=$surfaceName -replace '^Firefox',''
