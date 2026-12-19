@@ -2,6 +2,7 @@
 #include "worker.hpp"
 #include "wav.hpp"
 #include <cstdio>
+#include <io.h>
 #include "hud.hpp"
 #include "input.hpp"
 #include "hotkeys.hpp"
@@ -389,8 +390,13 @@ int decodeFile(const wchar_t* path) {
     try {
         std::unique_ptr<FILE, decltype(&fclose)> wav(_wfopen(path,L"rb"), fclose);
         if (!wav) return 2;
-        auto output=GetStdHandle(STD_OUTPUT_HANDLE);
-        if (!output || output==INVALID_HANDLE_VALUE) return 3;
+        // Save an independent output handle before redirecting both the CRT
+        // and Win32. The vendor runtime logs during load and process teardown.
+        HANDLE output=nullptr;
+        if(!DuplicateHandle(GetCurrentProcess(),GetStdHandle(STD_OUTPUT_HANDLE),
+           GetCurrentProcess(),&output,0,FALSE,DUPLICATE_SAME_ACCESS))return 3;
+        struct Close{HANDLE file;~Close(){CloseHandle(file);}} close{output};
+        if(_fileno(stdout)>=0&&_fileno(stderr)>=0&&_dup2(_fileno(stderr),_fileno(stdout)))return 3;
         SetStdHandle(STD_OUTPUT_HANDLE,GetStdHandle(STD_ERROR_HANDLE));
         esr::Engine decoder;
         decoder.load();

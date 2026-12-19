@@ -210,19 +210,20 @@ class StatusOrb {
             else SetPropW(button,L"ImeSolo.ModeCorrections",HANDLE(INT_PTR(++corrections)));
             // A toolbar click activates iFlyInput. IMC_SETOPENSTATUS changes
             // the reported flag without changing how iFlyIME handles typing.
-            INPUT pair[2]{};
-            for(auto& k:pair){
-                k.type=INPUT_KEYBOARD;
-                k.ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
-                k.ki.dwFlags=KEYEVENTF_SCANCODE;
-            }
-            pair[1].ki.dwFlags|=KEYEVENTF_KEYUP;
-            UINT sent=SendInput(2,pair,sizeof(INPUT));
-            if(sent==1)SendInput(1,&pair[1],sizeof(INPUT));
-            if(sent==2&&!pending.confirm&&GetLastInputInfo(&input)){
+            // End the modifier sequence with the same non-text VK as the
+            // Alt hotkey path. No pointer move, menu activation or document edit.
+            INPUT keys[4]{};
+            for(auto& k:keys)k.type=INPUT_KEYBOARD;
+            keys[0].ki.wVk=keys[1].ki.wVk=VK_SHIFT;
+            keys[0].ki.wScan=keys[1].ki.wScan=MapVirtualKeyW(VK_LSHIFT,MAPVK_VK_TO_VSC);
+            keys[2].ki.wVk=keys[3].ki.wVk=0xe8;
+            keys[1].ki.dwFlags=keys[3].ki.dwFlags=KEYEVENTF_KEYUP;
+            UINT sent=SendInput(4,keys,sizeof(INPUT));
+            if(sent%2)SendInput(1,&keys[sent],sizeof(INPUT));
+            if(sent==4&&!pending.confirm&&GetLastInputInfo(&input)){
                 pending.confirm=pending.watchInput=true;
                 pending.injectedAt=input.dwTime;
-                scheduleModeCheck(105);
+                scheduleModeCheck(110);
                 return;
             }
         }
@@ -239,7 +240,7 @@ class StatusOrb {
                 english=before.mode==1;
                 auto now=GetTickCount64();
                 restoreUntil=now+850;
-                scheduleModeCheck(160);
+                scheduleModeCheck(192);
             }else{
                 pending=before={};restoreUntil=0;
             }

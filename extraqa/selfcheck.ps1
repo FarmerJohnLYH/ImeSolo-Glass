@@ -32,10 +32,18 @@ function Invoke-Child([string]$exe, [string[]]$argv, [string]$name) {
     $o = $p.StandardOutput.ReadToEndAsync()
     $e = $p.StandardError.ReadToEndAsync()
     try {
-        if (!$p.WaitForExit(65000)) { $p.Kill($true); throw "$name timeout" }
+        $expired = !$p.WaitForExit(65000)
+        if ($expired) {
+            if (!$p.HasExited) { $p.Kill($true) }
+            $null = $p.WaitForExit(5000)
+        }
         $text = $o.GetAwaiter().GetResult()
         $errors = $e.GetAwaiter().GetResult()
         [IO.File]::WriteAllText((Join-Path $out "selfcheck-$name.txt"), $text + $errors)
+        if ($expired) {
+            $tail = ($text + $errors).Trim() -split '[\r\n]+' | Select-Object -Last 4
+            throw "$name timeout, last lines: $($tail -join ' / ')"
+        }
         return @{ code=$p.ExitCode; stdout=$text; stderr=$errors }
     } finally { $p.Dispose() }
 }
