@@ -7,14 +7,16 @@
 #include "hotkeys.hpp"
 #include "local_icons.hpp"
 #include "delivery.hpp"
+#include "update.hpp"
 #include <shellapi.h>
 
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, exitApp };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp };
 
 class App {
+    update::Manager updates;
     Hotkeys keys;
     status::Icons icons;
     status::State current = status::State::Idle;
@@ -23,6 +25,7 @@ class App {
     NOTIFYICONDATAW tray{};
     UINT restartTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     Worker worker;
+    bool trayOnly=false;
     bool recording = false, finishing = false, escape = false;
     Delivery stream;
     ULONGLONG deadline=0;
@@ -54,9 +57,14 @@ class App {
         }
 
     }
-    void welcome() {
-        hud.show(L"ImeSolo", L"离线版 · 单击托盘设置", keys.label() + L" 开始或结束听写",
-                 3400);
+    void hide(){
+        if(IsWindowVisible(hud.hwnd))SetWindowPos(hud.hwnd,nullptr,0,0,0,0,
+            SWP_HIDEWINDOW|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE);
+    }
+    static bool chromium(HWND w){
+        wchar_t cls[96]{};
+        GetClassNameW(w,cls,96);
+        return !_wcsnicmp(cls,L"Chrome_WidgetWin",16)||!_wcsnicmp(cls,L"Chrome_RenderWidgetHostHWND",27);
     }
     void notify(const std::wstring& s) { hud.show(L"ImeSolo", L"", s, 4200); }
     void menu() {
@@ -69,6 +77,8 @@ class App {
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, flags, shortcuts, L"快捷键设置与测试…");
+        AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
+                    updates.ready?L"已更新，重启生效":updates.busy?L"正在检查更新…":L"检查更新");
         AppendMenuW(m, 0, exitApp, L"退出 ImeSolo");
         POINT pt;
         GetCursorPos(&pt);
@@ -81,6 +91,7 @@ class App {
         if (id) command(id);
     }
     void command(int id) {
+        if(id==checkUpdate){updates.start(hud.hwnd,true);return;}
         if (id == exitApp) {
             DestroyWindow(hud.hwnd);
             return;
@@ -94,21 +105,23 @@ class App {
             if (id == discard || (id == local && !finishing)) {
                 finishing = true;
                 worker.end(id == discard);
-                hud.listen(L"",true);
+                hide();
                 refresh();
             }
             return;
         }
         if (id == shortcuts) {
-            ShowWindow(hud.hwnd, SW_HIDE);
+            hide();
             if (!keys.show()) notify(L"无法打开快捷键设置");
         } else if (id == local) {
             resetPending();
             stream.begin();
+            trayOnly=chromium(stream.live.target.window)||chromium(stream.live.target.edit);
+            if(trayOnly)hide();
             worker.begin(hud.hwnd,stream.live.target.native);
             recording = true;
             escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
-            hud.listen(keys.label());
+            if(!trayOnly)hud.listen(keys.label());
         }
     }
     void result(UINT msg, std::wstring s) {
@@ -127,7 +140,7 @@ class App {
             return;
         }
         if (worker.cancel) {
-            ShowWindow(hud.hwnd, SW_HIDE);
+            hide();
             return;
         }
         if (s.empty()) {
@@ -136,7 +149,7 @@ class App {
         }
         last = std::move(s);
         deliver(last,true);
-        ShowWindow(hud.hwnd,SW_HIDE);
+        hide();
     }
   public:
         LRESULT dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -155,9 +168,25 @@ class App {
         switch (msg) {
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
-            if (recording && !finishing) hud.meter(int(wp));
+            if (recording && !finishing && !trayOnly) hud.meter(int(wp));
             return 0;
+        case update::finished:{
+            if(!updates.pending||wp>update::Locked||updates.pending->result!=int(wp))return 0;
+            auto result=update::Result(wp);
+            if(result==update::Ready&&updates.pending){
+                const auto& d=*updates.pending;
+                result=update::install(d.exe,d.data,d.hash);
+            }
+            updates.pending.reset();updates.busy=false;
+            updates.ready=result==update::Ready;
+            if(!recording&&updates.manual){
+                const wchar_t* msgList[]={L"已是最新版本",L"已更新，下次启动生效",L"请安装 GitHub CLI 并登录",L"请检查网络及私有仓库权限",L"更新包不匹配，保留当前版本",L"无法更新，请检查目录权限"};
+                if(wp<=update::Locked)notify(msgList[result]);
+            }
+            updates.manual=false;return 0;
+        }
         case WM_CREATE:
+            SetTimer(w,update::timer,12000,nullptr);
             hud.hwnd = w;
             tray.cbSize = sizeof tray;
             tray.uID = 1;
@@ -169,13 +198,20 @@ class App {
             if (!Shell_NotifyIconW(NIM_ADD, &tray)) return -1;
             if (!keys.start(w)) {
                 hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
-            } else
-                welcome();
+            }
             refresh(true);
             return 0;
         case WM_HOTKEY: {
             auto id = keys.dispatch(wp, lp);
             if (id && (id != discard || escape)) {
+                // An intercepted Alt chord can otherwise look like a bare Alt
+                // release to the foreground menu. Never synthesize a mouse click.
+                if((LOWORD(lp)&MOD_ALT)&&(GetAsyncKeyState(VK_MENU)&0x8000)){
+                    INPUT mask[2]{};
+                    for(auto& k:mask){k.type=INPUT_KEYBOARD;k.ki.wVk=0xe8;}
+                    mask[1].ki.dwFlags=KEYEVENTF_KEYUP;
+                    SendInput(2,mask,sizeof(INPUT));
+                }
                 command(id);
                 refresh();
             }
@@ -191,6 +227,13 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
+            if(wp==update::timer){
+                if(!recording&&!keys.editing()){
+                    SetTimer(w,update::timer,24*60*60*1000,nullptr);
+                    updates.start(w,false);
+                }
+                return 0;
+            }
             if(wp==retryId){
                 if(worker.cancel||(deadline&&GetTickCount64()>=deadline))resetPending();
                 else {
@@ -201,7 +244,7 @@ class App {
             }
             if (wp == 1) {
                 KillTimer(w, 1);
-                if(!recording) ShowWindow(w, SW_HIDE);
+                if(!recording) hide();
             }
             return 0;
         case WM_PAINT:
@@ -209,6 +252,7 @@ class App {
             return 0;
         case WM_ERASEBKGND:
             return 1;
+        case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_NCHITTEST:
             return HTTRANSPARENT;
         case WM_DESTROY:

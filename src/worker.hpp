@@ -43,7 +43,11 @@ struct Worker {
             }
             if(pending != WAIT_OBJECT_0) break;
             try {
+#ifdef IMESOLO_WAV_TEST
+                ReplayMic mic;
+#else
                 Microphone mic;
+#endif
                 mic.start();
                 auto engine=cache.acquire();
                 engine->begin();
