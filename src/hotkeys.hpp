@@ -90,14 +90,14 @@ class Hotkeys {
     }
     void status(){
         if(!active)note(L"无法全局注册，请重新设置",true);
-        else note(L"点击按键，录入新组合");
+        else note(L"点击上方按键即可修改");
     }
     void commit(WORD k){
         bool reuse=active&&current==k;
         if(!reuse&&!bind(k)){
             auto e=GetLastError();
             note(name(k)+(e==ERROR_HOTKEY_ALREADY_REGISTERED?
-                L" 已被占用":L" 无法全局注册"),true);
+                L" 已被占用，原键不变":L" 无法全局注册"),true);
             return;
         }
         if(path.empty()||!WritePrivateProfileStringW(L"Keys",L"Shortcut",std::to_wstring(k).c_str(),path.c_str())){
@@ -159,7 +159,7 @@ class Hotkeys {
             captureHook=SetWindowsHookExW(WH_KEYBOARD_LL,keyProc,GetModuleHandleW(nullptr),0);
             if(!captureHook){disarm();note(L"无法捕获按键，请检查权限",true);return;}
             SetTimer(editor,8,15000,nullptr);
-            note(L"直接按新组合键，Esc 取消");
+            note(L"按下新快捷键，Esc 取消");
         }
     }
     int at(LPARAM lp)const{
@@ -175,7 +175,7 @@ class Hotkeys {
     void paint(glass::Canvas& c){
         using namespace glass;
         for(int j=1;j<=9;++j)c.box(11-j,14-j,354+2*j,300+2*j,32+j,0,0x0c163c48);
-        c.fade(10,9,356,304,32,clear?0xfbffffff:0xffffffff,clear?0xf7dceef8:0xffdceef8,58);
+        c.fade(10,9,356,304,32,clear?0xeaffffff:0xffffffff,clear?0xe2dceef8:0xffdceef8,58);
         c.box(10,9,356,304,32,0,0xffffffff,1.6f);
         c.box(13,12,350,298,30,0,0x75ffffff,1);
         if(hot==closeButton||focus==closeButton)c.box(318,26,32,32,16,0xb0ffffff,focus==closeButton?teal:0);
@@ -184,7 +184,8 @@ class Hotkeys {
         c.text(L"听写快捷键",25,68,326,38,23,ink,true,1);
         bool editing=capture>=0;
         auto key=editing?name(MAKEWORD(0,held())):name(current);
-        int kw=std::clamp(int(key.size())*13+44,130,312);
+        bool waiting=editing&&key==L"请按键";
+        int kw=waiting?168:std::clamp(int(key.size())*13+48,130,312);
         int x=(width-kw)/2;
         zones[primary]={x,115,x+kw,213};
         bool glow=editing||focus==primary||hot==primary;
@@ -192,7 +193,7 @@ class Hotkeys {
         c.box(x,120,kw,94,24,0xffbcd1de);
         c.fade(x,115,kw,94,24,0xffffffff,glow?0xffcff6ee:0xffe1edf7,78);
         c.box(x,115,kw,94,24,0,glow?0xff009684:0xffffffff,2);
-        c.text(key,x+4,115,kw-8,90,key.size()<=3?39:key.size()<=8?26:key.size()<=19?21:key.size()<=26?16:13,editing?teal:ink,true,1);
+        c.text(key,x+4,115,kw-8,90,waiting?28:key.size()<=3?39:key.size()<=8?26:key.size()<=19?21:key.size()<=26?16:13,editing?teal:ink,true,1);
         c.text(message,20,218,336,34,message.size()>22?12:15,bad?0xffab3828:muted,false,1);
         if(hot==test||focus==test)c.box(108,253,160,40,20,0xb0ffffff,focus==test?teal:0);
         c.text(testing?L"结束测试":L"测试快捷键",108,251,160,44,16,active?teal:muted,true,1);

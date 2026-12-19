@@ -6,3 +6,5 @@ runtime/
 *.zip
 *.wav
 *.bin
+skin/glass/
+!skin/glass.zip

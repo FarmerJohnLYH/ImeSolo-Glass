@@ -8,15 +8,30 @@
 #include "local_icons.hpp"
 #include "delivery.hpp"
 #include "update.hpp"
+#include "polish.hpp"
 #include <shellapi.h>
 
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi };
 
 class App {
     update::Manager updates;
+    polish::Manager ai;
+    std::wstring aiStatus;
+    bool awaitAI=false;
+    void startAI(){
+        if(!awaitAI||stream.waiting)return;
+        awaitAI=false;
+        ai.start(hud.hwnd,last,stream.live.target,stream.live.active&&stream.live.shown==last);
+        if(ai.job)aiStatus=L"整理中…";
+    }
+    void switchAI(bool enabled){
+        ai.stop();
+        aiStatus.clear();
+        if(!ai.save(enabled))notify(L"无法保存设置，请检查目录权限");
+    }
     Hotkeys keys;
     status::Icons icons;
     status::State current = status::State::Idle;
@@ -25,7 +40,6 @@ class App {
     NOTIFYICONDATAW tray{};
     UINT restartTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     Worker worker;
-    bool trayOnly=false;
     bool recording = false, finishing = false, escape = false;
     Delivery stream;
     ULONGLONG deadline=0;
@@ -61,11 +75,6 @@ class App {
         if(IsWindowVisible(hud.hwnd))SetWindowPos(hud.hwnd,nullptr,0,0,0,0,
             SWP_HIDEWINDOW|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE);
     }
-    static bool chromium(HWND w){
-        wchar_t cls[96]{};
-        GetClassNameW(w,cls,96);
-        return !_wcsnicmp(cls,L"Chrome_WidgetWin",16)||!_wcsnicmp(cls,L"Chrome_RenderWidgetHostHWND",27);
-    }
     void notify(const std::wstring& s) { hud.show(L"ImeSolo", L"", s, 4200); }
     void menu() {
         auto m = CreatePopupMenu();
@@ -75,7 +84,13 @@ class App {
         if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\\t"+keys.label()).c_str());
         AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
+        if(!ai.output.empty())AppendMenuW(m,MF_ENABLED,copyAi,L"复制润色结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        ifly::add(m,flags);
+        std::wstring aiLabel=L"AI 润色";
+        if(!aiStatus.empty())aiLabel+=L" · "+aiStatus;
+        else if(!ai.enabled&&!polish::installed())aiLabel+=L"（首次下载 625 MB）";
+        AppendMenuW(m,flags|(ai.enabled?MF_CHECKED:0)|(ai.job&&ai.job->setup?MF_GRAYED:0),aiToggle,aiLabel.c_str());
         AppendMenuW(m, flags, shortcuts, L"快捷键设置与测试…");
         AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
                     updates.ready?L"已更新，重启生效":updates.busy?L"正在检查更新…":L"检查更新");
@@ -91,6 +106,31 @@ class App {
         if (id) command(id);
     }
     void command(int id) {
+        if(auto arg=ifly::args(id)){
+            auto dir=ifly::folder(),file=dir+L"iFlyIMEConfig.exe";
+            if(dir.empty())return;
+            try{esr::verify(file.c_str(),"e8254b734036e6573f0d23a29efb38e887251adf0f3ecb6b4a9d23540b28fbfc");}
+            catch(...){notify(L"版本不同，请从讯飞状态栏打开设置");return;}
+            auto cmd=L"\""+file+L"\" "+arg;
+            STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
+            if(CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){
+                CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+            }else notify(L"无法打开讯飞设置");
+            return;
+        }
+        if(id==copyAi){
+            if(copyText(hud.hwnd,ai.output))notify(L"已复制润色结果");
+            return;
+        }
+        if(id==aiToggle&&!recording){
+            if(ai.enabled)switchAI(false);
+            else if(polish::installed())switchAI(true);
+            else if(!ai.job){
+                aiStatus=L"正在下载…";
+                ai.download(hud.hwnd);
+            }
+            return;
+        }
         if(id==checkUpdate){updates.start(hud.hwnd,true);return;}
         if (id == exitApp) {
             DestroyWindow(hud.hwnd);
@@ -105,7 +145,7 @@ class App {
             if (id == discard || (id == local && !finishing)) {
                 finishing = true;
                 worker.end(id == discard);
-                hide();
+                hud.listen(L"",true);
                 refresh();
             }
             return;
@@ -114,14 +154,14 @@ class App {
             hide();
             if (!keys.show()) notify(L"无法打开快捷键设置");
         } else if (id == local) {
+            awaitAI=false;ai.stop();
+            if(!ai.job)aiStatus.clear();
             resetPending();
             stream.begin();
-            trayOnly=chromium(stream.live.target.window)||chromium(stream.live.target.edit);
-            if(trayOnly)hide();
             worker.begin(hud.hwnd,stream.live.target.native);
             recording = true;
             escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
-            if(!trayOnly)hud.listen(keys.label());
+            hud.listen(keys.label());
         }
     }
     void result(UINT msg, std::wstring s) {
@@ -148,7 +188,10 @@ class App {
             return;
         }
         last = std::move(s);
+        ai.output.clear();
         deliver(last,true);
+        awaitAI=ai.enabled;
+        startAI();
         hide();
     }
   public:
@@ -168,8 +211,33 @@ class App {
         switch (msg) {
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
-            if (recording && !finishing && !trayOnly) hud.meter(int(wp));
+            if (recording && !finishing) hud.meter(int(wp));
             return 0;
+        case polish::completed:{
+            auto j=ai.job;
+            if(!j||!j->done)return 0;
+            ai.job.reset();
+            if(j->setup){
+                if(!j->code){
+                    switchAI(true);
+                    if(!recording)notify(L"离线 AI 润色已开启");
+                }else{
+                    aiStatus=L"安装失败 "+std::to_wstring(j->code);
+                    if(!recording)notify(L"模型安装失败，保留原文。请检查网络和磁盘");
+                }
+                return 0;
+            }
+            if(j->cancel||!ai.enabled||recording)return 0;
+            ai.output=std::move(j->result);
+            if(ai.output.empty()){aiStatus=L"润色失败，保留原文";return 0;}
+            if(ai.output==last){aiStatus=L"已保留原文";return 0;}
+            LASTINPUTINFO li{sizeof li,0};
+            if(j->tick&&stream.live.target.native&&stream.live.shown==last&&
+               GetLastInputInfo(&li)&&li.dwTime==j->tick&&!Target::modified())
+                j->applied=stream.live.apply(ai.output);
+            aiStatus=j->applied?L"已润色":L"可复制润色结果";
+            return 0;
+        }
         case update::finished:{
             if(!updates.pending||wp>update::Locked||updates.pending->result!=int(wp))return 0;
             auto result=update::Result(wp);
@@ -240,6 +308,7 @@ class App {
                     stream.retry();
                     if(!stream.waiting)resetPending();
                 }
+                startAI();
                 return 0;
             }
             if (wp == 1) {
@@ -252,6 +321,9 @@ class App {
             return 0;
         case WM_ERASEBKGND:
             return 1;
+        case WM_WINDOWPOSCHANGING:
+            reinterpret_cast<WINDOWPOS*>(lp)->flags|=SWP_NOACTIVATE;
+            return 0;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_NCHITTEST:
             return HTTRANSPARENT;
@@ -308,6 +380,20 @@ int decodeFile(const wchar_t* path) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     int argc=0;
     LPWSTR* args=CommandLineToArgvW(GetCommandLineW(),&argc);
+    if(args&&argc==2&&!wcscmp(args[1],L"--install-polish")){
+        LocalFree(args);
+        try{return int(polish::install());}catch(...){return 1;}
+    }
+    if(args&&argc==2&&!wcscmp(args[1],L"--test-polish")){
+        LocalFree(args);
+        try{
+            std::atomic<bool> cancel{false};
+            auto s=polish::infer(L"我觉得我觉得你再去把这个问题就是说稍微的再优化一下。",cancel);
+            auto bytes=utf8(s);DWORD n=0;
+            WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),bytes.data(),DWORD(bytes.size()),&n,nullptr);
+            return s.empty()?1:0;
+        }catch(...){return 2;}
+    }
     if (args && argc>1 && !wcscmp(args[1],L"--transcribe")) {
         int status=argc==3?decodeFile(args[2]):2;
         LocalFree(args);
@@ -330,7 +416,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     if (!RegisterClassW(&wc) ||
-        !CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, className, L"ImeSolo", WS_POPUP,
+        !CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, className, L"ImeSolo", WS_POPUP|WS_DISABLED,
                          0, 0, 1, 1, nullptr, nullptr, instance, &app)) {
         MessageBoxW(nullptr, L"无法创建托盘图标。", L"ImeSolo", MB_ICONERROR);
         return 1;

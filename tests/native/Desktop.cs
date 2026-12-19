@@ -1,0 +1,317 @@
+using System;
+using System.Diagnostics;
+using System.Text;
+using System.Threading;
+using System.Runtime.InteropServices;
+using System.IO;
+using System.Collections.Generic;
+
+// Native Windows only. The editor and ImeSolo are independent processes. No
+// editor automation extensions, direct text injection of the transcript or
+// program-specific capture hooks are used.
+public sealed class DictationDesktop : IDisposable {
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int X,Y; }
+    [StructLayout(LayoutKind.Sequential)] struct GUI {
+        public int size, flags;
+        public IntPtr active, focus, capture, menu, move, caret;
+        public int l,t,r,b;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct MSG {
+        public IntPtr win;
+        public uint id;
+        public UIntPtr wp;
+        public IntPtr lp;
+        public uint time;
+        public Point pt;
+        public uint extra;
+    }
+    [StructLayout(LayoutKind.Sequential,Pack=2)] struct Format {
+        public ushort format,channels;
+        public uint rate,bytes;
+        public ushort align,bits,extra;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct WaveHeader {
+        public IntPtr data;
+        public uint size,recorded;
+        public UIntPtr user;
+        public uint flags,loops;
+        public IntPtr next;
+        public UIntPtr reserved;
+    }
+    delegate void EventProc(IntPtr hook,uint kind,IntPtr window,int obj,int child,uint thread,uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,EventProc callback,uint pid,uint thread,uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint id,ref GUI info);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point pt);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w,out int pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr w,StringBuilder s,int n);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls,string title);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr w,int mode);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr w);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr w,IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc,int width,int height);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dest,int x,int y,int width,int height,IntPtr src,int sx,int sy,uint operation);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk,byte scan,uint flags,UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool PeekMessageW(out MSG m,IntPtr w,uint first,uint last,uint mode);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessageW(ref MSG m);
+    [DllImport("winmm.dll")] static extern uint waveInOpen(out IntPtr h,uint id,ref Format f,IntPtr cb,IntPtr state,uint opts);
+    [DllImport("winmm.dll")] static extern uint waveInClose(IntPtr h);
+    [DllImport("winmm.dll")] static extern uint waveInGetNumDevs();
+    [DllImport("winmm.dll")] static extern uint waveInGetID(IntPtr h,out uint id);
+    [DllImport("winmm.dll")] static extern uint waveInGetDevCapsW(UIntPtr id,[Out] byte[] caps,uint len);
+    [DllImport("winmm.dll")] static extern uint waveOutGetNumDevs();
+    [DllImport("winmm.dll")] static extern uint waveOutGetDevCapsW(UIntPtr id,[Out] byte[] caps,uint len);
+    [DllImport("winmm.dll")] static extern uint waveOutOpen(out IntPtr h,uint id,ref Format f,IntPtr cb,IntPtr state,uint opts);
+    [DllImport("winmm.dll")] static extern uint waveOutPrepareHeader(IntPtr h,IntPtr header,uint size);
+    [DllImport("winmm.dll")] static extern uint waveOutWrite(IntPtr h,IntPtr header,uint size);
+    [DllImport("winmm.dll")] static extern uint waveOutReset(IntPtr h);
+    [DllImport("winmm.dll")] static extern uint waveOutUnprepareHeader(IntPtr h,IntPtr header,uint size);
+    [DllImport("winmm.dll")] static extern uint waveOutClose(IntPtr h);
+
+    public string input,output,phase="setup",failure;
+    public long audioMs,firstWriteMs=-1,stopMs=-1;
+    public bool startOverlay,stopOverlay;
+    public int samples,foregroundEvents,focusEvents,overlaySamples;
+    public bool beforeStop,exact,caret,started,stopped;
+    public List<string> trace = new List<string>();
+    // Only the throwaway hosted desktop is eligible. Include layered windows
+    // in the screen copy, then encode after the focus-sensitive section.
+    readonly bool review = Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";
+    readonly Dictionary<string,IntPtr> shots=new Dictionary<string,IntPtr>();
+    public Dictionary<string,IntPtr> ReviewFrames(){return shots;}
+    public void PrepareReview(string exe,string tag){
+        if(review&&ForegroundIs(exe,tag))ShowWindowAsync(GetForegroundWindow(),3);
+    }
+    void Capture(string stage){
+        if(!review||shots.ContainsKey(stage)||GetForegroundWindow()!=frame||!Caption(frame).Contains(title))return;
+        int width=GetSystemMetrics(0),height=GetSystemMetrics(1);
+        IntPtr screen=GetDC(IntPtr.Zero);
+        if(screen==IntPtr.Zero)return;
+        IntPtr dc=CreateCompatibleDC(screen);
+        IntPtr bmp=CreateCompatibleBitmap(screen,width,height);
+        if(dc!=IntPtr.Zero&&bmp!=IntPtr.Zero){
+            var prev=SelectObject(dc,bmp);
+            bool copied=BitBlt(dc,0,0,width,height,screen,0,0,0x40CC0020); // SRCCOPY | CAPTUREBLT
+            SelectObject(dc,prev);
+            if(copied){
+                shots.Add(stage,bmp);bmp=IntPtr.Zero;
+                trace.Add(clock.ElapsedMilliseconds+" screenshot "+stage);
+            }
+        }
+        if(bmp!=IntPtr.Zero)DeleteObject(bmp);
+        if(dc!=IntPtr.Zero)DeleteDC(dc);
+        ReleaseDC(IntPtr.Zero,screen);
+    }
+    Stopwatch clock = new Stopwatch();
+    IntPtr frame,focus,tray,outputHandle,header;
+    Point mouse;
+    string doc,title;
+    EventProc callback;
+    List<IntPtr> hooks = new List<IntPtr>();
+    GCHandle pin;
+    bool prepared;
+    uint hdrSize=(uint)Marshal.SizeOf(typeof(WaveHeader));
+    static string Caption(IntPtr w) {var b=new StringBuilder(1024);GetWindowText(w,b,1024);return b.ToString();}
+    static int Owner(IntPtr w){int id;GetWindowThreadProcessId(w,out id);return id;}
+    public static bool ForegroundIs(string exe,string caption) {
+        var w=GetForegroundWindow();
+        if(w==IntPtr.Zero || !Caption(w).Contains(caption))return false;
+        return String.Equals(Process.GetProcessById(Owner(w)).MainModule.FileName,Path.GetFullPath(exe),StringComparison.OrdinalIgnoreCase);
+    }
+    static void MM(uint code,string where){if(code!=0)throw new Exception(where+" MMRESULT "+code);}
+    static void Check(bool ok,string what){if(!ok)throw new Exception(what);}
+    public void OpenAudio() {
+        var format=new Format {format=1,channels=1,rate=16000,bytes=32000,align=2,bits=16};
+        IntPtr mic;
+        foreach(uint dev in new uint[]{UInt32.MaxValue,0}){
+            foreach(uint rate in new uint[]{16000,44100,48000}){
+                var ff=new Format {format=1,channels=2,rate=rate,bytes=rate*4,align=4,bits=16};
+                uint code=waveInOpen(out mic,dev,ref ff,IntPtr.Zero,IntPtr.Zero,0);
+                trace.Add("device "+dev+" "+rate+" stereo capture="+code);
+                if(code==0)waveInClose(mic);
+            }
+        }
+        MM(waveInOpen(out mic,UInt32.MaxValue,ref format,IntPtr.Zero,IntPtr.Zero,0),"waveInOpen WAVE_MAPPER");
+        try {
+            uint id;MM(waveInGetID(mic,out id),"waveInGetID");
+            trace.Add("waveIn mapper ID="+id+"; capture device count="+waveInGetNumDevs());
+            if(waveInGetNumDevs()==1)id=0;
+            var caps=new byte[80];
+            MM(waveInGetDevCapsW((UIntPtr)id,caps,80),"waveInGetDevCaps");
+            input=Encoding.Unicode.GetString(caps,8,64).Split('\0')[0];
+            Check(input.StartsWith("CABLE Output",StringComparison.OrdinalIgnoreCase),"Default capture is not VB-CABLE: "+input);
+        }finally{waveInClose(mic);}
+        for(uint i=0;i<waveOutGetNumDevs();i++){
+            var caps=new byte[84];
+            if(waveOutGetDevCapsW((UIntPtr)i,caps,84)!=0)continue;
+            var name=Encoding.Unicode.GetString(caps,8,64).Split('\0')[0];
+            if(!name.StartsWith("CABLE Input",StringComparison.OrdinalIgnoreCase))continue;
+            output=name;
+            MM(waveOutOpen(out outputHandle,i,ref format,IntPtr.Zero,IntPtr.Zero,0),"waveOutOpen VB-CABLE");
+            return;
+        }
+        throw new Exception("VB-CABLE playback not found");
+    }
+    static byte[] Pcm(string wav,int repeats) {
+        using(var f=new BinaryReader(File.OpenRead(wav))){
+            Check(f.ReadUInt32()==0x46464952,"RIFF required");f.ReadUInt32();
+            Check(f.ReadUInt32()==0x45564157,"WAV required");
+            bool fmt=false;
+            while(f.BaseStream.Position+8<=f.BaseStream.Length){
+                uint id=f.ReadUInt32(); int size=f.ReadInt32();
+                long next=f.BaseStream.Position+size+(size&1);
+                Check(size>=0 && next<=f.BaseStream.Length,"invalid WAV chunk");
+                if(id==0x20746d66){
+                    fmt=size>=16 && f.ReadUInt16()==1 && f.ReadUInt16()==1 && f.ReadUInt32()==16000 &&
+                        f.ReadUInt32()==32000 && f.ReadUInt16()==2 && f.ReadUInt16()==16;
+                } else if (id==0x61746164) {
+                    Check(fmt && size>0 && size%2==0 && size<=32000*60,"expected <=60 s mono 16 kHz PCM16");
+                    var source=f.ReadBytes(size);
+                    int stride=size+32000;
+                    // Establish a silent carrier before the first PCM sample on a cold virtual cable.
+                    const int lead=16000; // 500 ms of 16-bit mono 16 kHz silence
+                    byte[] data=new byte[lead+stride*repeats-32000+8000];
+                    for(int r=0;r<repeats;r++)Buffer.BlockCopy(source,0,data,lead+r*stride,size);
+                    return data;
+                }
+                f.BaseStream.Position=next;
+            }
+        }
+        throw new Exception("missing WAV data");
+    }
+    void Fail(string detail){if(failure==null)failure=phase+" "+detail+" at "+clock.ElapsedMilliseconds+" ms";}
+    void Event(IntPtr hook,uint kind,IntPtr w,int obj,int child,uint thread,uint time){
+        if(kind==3){
+            foregroundEvents++;
+            if(w!=frame)Fail("foreground event "+w);
+        }else if(kind==4 && w==frame)Fail("menu opened");
+        else if(kind==0x8005){
+            focusEvents++;
+            // A virtual accessibility item can change within a still-focused renderer.
+            if(w!=IntPtr.Zero && w!=frame && w!=focus && Owner(w)==Owner(tray))Fail("focus event on ImeSolo");
+        }
+    }
+    void Observe(){
+        MSG msg;
+        while(PeekMessageW(out msg,IntPtr.Zero,0,0,1))DispatchMessageW(ref msg);
+        Point now; var info=new GUI{size=Marshal.SizeOf(typeof(GUI))};
+        samples++;
+        if(GetForegroundWindow()!=frame || !Caption(frame).Contains(title))Fail("foreground/document changed");
+        if(!GetGUIThreadInfo(0,ref info)||info.focus!=focus||info.menu!=IntPtr.Zero||(info.flags&0x1c)!=0)Fail("keyboard focus/menu changed");
+        if(!GetCursorPos(out now)||now.X!=mouse.X||now.Y!=mouse.Y)Fail("pointer moved");
+        if(IsWindowVisible(tray)){overlaySamples++; if(phase=="start"||phase=="play")startOverlay=true; if(phase=="stop")stopOverlay=true;}
+        if(failure!=null)throw new Exception(failure);
+    }
+    void Delay(int ms) {
+        long end=clock.ElapsedMilliseconds+ms;
+        do{Observe();Thread.Sleep(5);}while(clock.ElapsedMilliseconds<end);
+        Observe();
+    }
+    static void Down(byte k){keybd_event(k,0,0,UIntPtr.Zero);}
+    static void Up(byte k){keybd_event(k,0,2,UIntPtr.Zero);}
+    void Chord(byte modifier,byte key,int hold){
+        Observe();
+        try {
+            if(modifier!=0)Down(modifier);Down(key);
+            if(review&&phase=="stop"&&hold>=60){
+                var end=clock.ElapsedMilliseconds+hold;
+                Delay(55);
+                if(IsWindowVisible(tray))Capture("04-stop");
+                Delay((int)Math.Max(0L,end-clock.ElapsedMilliseconds));
+            }else Delay(hold);
+        }
+        finally {Up(key);if(modifier!=0)Up(modifier);}
+        Observe();
+    }
+    string Text(){
+        try{return File.ReadAllText(doc).TrimEnd('\n','\r');}
+        catch(IOException){return "";}
+    }
+    void Stage(string s){phase=s;trace.Add(clock.ElapsedMilliseconds+" "+s);}
+    public void Run(string filename,string wav,int repeats,string expected,int imePid) {
+        doc=filename;title=Path.GetFileName(filename);
+        tray=FindWindow("ImeSolo.LocalEvaluation.Tray",null);
+        Check(tray!=IntPtr.Zero&&Owner(tray)==imePid,"ImeSolo tray not registered");
+        var data=Pcm(wav,repeats);
+        audioMs=data.Length/32;
+        pin=GCHandle.Alloc(data,GCHandleType.Pinned);
+        var h=new WaveHeader{data=pin.AddrOfPinnedObject(),size=(uint)data.Length};
+        header=Marshal.AllocHGlobal((int)hdrSize);
+        Marshal.StructureToPtr(h,header,false);
+        MM(waveOutPrepareHeader(outputHandle,header,hdrSize),"waveOutPrepareHeader");prepared=true;
+        frame=GetForegroundWindow();
+        Check(Caption(frame).Contains(title)&&GetCursorPos(out mouse),"initial foreground");
+        var info=new GUI{size=Marshal.SizeOf(typeof(GUI))};
+        Check(GetGUIThreadInfo(0,ref info)&&info.focus!=IntPtr.Zero,"initial keyboard focus");
+        focus=info.focus;
+        callback=Event;
+        hooks.Add(SetWinEventHook(3,4,IntPtr.Zero,callback,0,0,0));
+        hooks.Add(SetWinEventHook(0x8005,0x8005,IntPtr.Zero,callback,0,0,0));
+        Check(!hooks.Contains(IntPtr.Zero),"SetWinEventHook failed");
+        clock.Start();
+        Stage("position");Chord(0x11,0x24,25);Chord(0,0x27,25);Delay(250);
+        Capture("01-position");
+        Stage("start");Chord(0xa4,0x71,120);Delay(950);started=true;
+        if(IsWindowVisible(tray))Capture("02-start");
+        Stage("play");long at=clock.ElapsedMilliseconds;
+        MM(waveOutWrite(outputHandle,header,hdrSize),"waveOutWrite");
+        string seen="AB";
+        for(;;){
+            Delay(15);
+            var now=Text();
+            long elapsed=clock.ElapsedMilliseconds-at;
+            if(now.Length>2 && now!=seen){
+                trace.Add(clock.ElapsedMilliseconds+" autoSave "+now);
+                if(firstWriteMs<0)firstWriteMs=elapsed;
+                seen=now;
+                var middle=now.Substring(1,now.Length-2);
+                if(now.StartsWith("A")&&now.EndsWith("B")&&expected.StartsWith(middle,StringComparison.Ordinal)&&
+                    middle.Length<expected.Length && elapsed<audioMs){
+                    beforeStop=true;
+                    if(IsWindowVisible(tray)){Delay(155);Capture("03-partial");}
+                }
+            }
+            if((((WaveHeader)Marshal.PtrToStructure(header,typeof(WaveHeader))).flags&1)!=0)break;
+            Check(elapsed<audioMs+5000,"VB-CABLE playback stalled");
+        }
+        Delay(200);
+        Stage("stop");stopMs=clock.ElapsedMilliseconds-at;
+        Chord(0xa4,0x71,120);Delay(500);stopped=true;
+        Stage("final");
+        var full="A"+expected+"B";
+        for(int i=0;i<200 && Text()!=full;i++)Delay(40);
+        Delay(300);Chord(0x11,0x53,30);Delay(400);
+        trace.Add(clock.ElapsedMilliseconds+" saved "+Text());
+        exact=Text()==full;
+        Check(exact,"final document mismatch");
+        Capture("05-final");
+        Stage("marker");
+        Chord(0,0x37,25);Delay(120);Chord(0x11,0x53,25);Delay(500);
+        var marker=Text();trace.Add(clock.ElapsedMilliseconds+" marker "+marker);
+        caret=marker=="A"+expected+"7B";
+        Check(caret,"caret not after inserted text");
+        Capture("06-caret");
+        Check(beforeStop,"no partial prefix seen on disk during live audio");
+        Check(overlaySamples>0,"dictation overlay missing");
+        Stage("pass");
+    }
+    public void Dispose(){
+        foreach(var bmp in shots.Values)DeleteObject(bmp);
+        shots.Clear();
+        foreach(var hook in hooks)if(hook!=IntPtr.Zero)UnhookWinEvent(hook);
+        if(outputHandle!=IntPtr.Zero){
+            waveOutReset(outputHandle);
+            if(prepared)waveOutUnprepareHeader(outputHandle,header,hdrSize);
+            waveOutClose(outputHandle);
+        }
+        if(header!=IntPtr.Zero)Marshal.FreeHGlobal(header);
+        if(pin.IsAllocated)pin.Free();
+    }
+}

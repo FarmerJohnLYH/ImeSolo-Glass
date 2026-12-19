@@ -59,5 +59,5 @@ int wmain(){
     bool correct=std::wstring(value)==expected&&LOWORD(sel)==wcslen(expected)-1&&LOWORD(sel)==HIWORD(sel);
     printf("changes=%d len=%u caret=%u lost=%d visible=%d exact=%d\n",changes,unsigned(wcslen(value)),LOWORD(sel),lost,visible,correct);
     PostMessageW(app,WM_CLOSE,0,0);
-    return !streamed||lost||visible||!correct?4:0;
+    return !streamed||lost||!visible||!correct?4:0;
 }

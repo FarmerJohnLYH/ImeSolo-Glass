@@ -8,4 +8,5 @@ flags=(-Os -s -static -municode -std=c++17 -Wall -Wextra -DUNICODE -D_UNICODE -D
 for rc in local;do
     i686-w64-mingw32-windres --preprocessor="$cc" --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED -Isrc src/$rc.rc build/$rc.o
 done
-"$cxx" "${flags[@]}" -mwindows src/stream_ui.cpp build/local.o -lgdiplus -o build/ImeSolo.exe -lcrypt32 -lwinmm -luser32 -lgdi32 -ladvapi32 -lshell32 -lole32 -luuid
+"$cxx" "${flags[@]}" -mwindows src/stream_ui.cpp build/local.o -lgdiplus -o build/ImeSolo.exe -lcrypt32 -lwinmm -luser32 -lgdi32 -ladvapi32 -lshell32 -lole32 -loleaut32 -luuid
+bash tools/build_glass.sh

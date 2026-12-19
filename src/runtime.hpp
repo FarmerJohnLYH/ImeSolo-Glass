@@ -1,5 +1,6 @@
 #pragma once
 #include "abi.hpp"
+#include "ifly.hpp"
 #include <wincrypt.h>
 #include <string>
 #include <stdexcept>
@@ -40,7 +41,11 @@ inline std::wstring directory() {
     if (!len || len >= MAX_PATH) throw std::runtime_error("请解压到较短的路径");
     std::wstring folder(path, len);
     folder.resize(folder.find_last_of(L"\\/") + 1);
-    return folder + L"runtime\\";
+    auto portable=folder+L"runtime\\";
+    if(GetFileAttributesW((portable+L"esr\\EdgeEsr.dll").c_str())!=INVALID_FILE_ATTRIBUTES)return portable;
+    auto native=ifly::folder();
+    if(native.empty())throw std::runtime_error("请安装讯飞输入法或保留 runtime 文件夹");
+    return native;
 }
 
 inline HMODULE loadRuntime() {

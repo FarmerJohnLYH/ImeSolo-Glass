@@ -14,7 +14,7 @@ namespace update {
 using W=std::wstring;
 using Bytes=std::vector<unsigned char>;
 using Version=std::array<unsigned,3>;
-constexpr Version current{1,5,0};
+constexpr Version current{1,6,0};
 constexpr UINT finished=WM_APP+101;
 constexpr UINT_PTR timer=9;
 enum Result { Latest, Ready, NoClient, Network, Invalid, Locked };
@@ -34,7 +34,7 @@ inline W client(){
     }
     return {};
 }
-inline bool api(const W& gh,const W& args,Bytes& data,size_t cap){
+inline bool capture(const W& gh,const W& args,Bytes& data,size_t cap,const std::atomic<bool>* cancel=nullptr){
     SECURITY_ATTRIBUTES sa{sizeof sa,nullptr,TRUE};
     Handle rd,wr;
     if(!CreatePipe(&rd.h,&wr.h,&sa,0)||!SetHandleInformation(rd.h,HANDLE_FLAG_INHERIT,0))return false;
@@ -43,7 +43,7 @@ inline bool api(const W& gh,const W& args,Bytes& data,size_t cap){
     STARTUPINFOW si{};si.cb=sizeof si;si.dwFlags=STARTF_USESTDHANDLES;
     si.hStdInput=si.hStdError=nul.h;si.hStdOutput=wr.h;
     PROCESS_INFORMATION pi{};
-    auto cmd=L"\""+gh+L"\" api --hostname github.com repos/FarmerJohnLYH/ImeSolo-Glass/releases/"+args;
+    auto cmd=L"\""+gh+L"\" "+args;
     auto dir=gh.substr(0,gh.find_last_of(L"\\"));
     if(!CreateProcessW(gh.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi))return false;
     Handle proc(pi.hProcess),thread(pi.hThread);wr.close();
@@ -52,7 +52,7 @@ inline bool api(const W& gh,const W& args,Bytes& data,size_t cap){
     for(;;){
         DWORD n=0;
         if(!PeekNamedPipe(rd.h,nullptr,0,nullptr,&n,nullptr))break;
-        if(GetTickCount64()>until||data.size()+n>cap){TerminateProcess(proc.h,1);return false;}
+        if((cancel&&*cancel)||GetTickCount64()>until||data.size()+n>cap){TerminateProcess(proc.h,1);return false;}
         if(!n){Sleep(25);continue;}
         auto pos=data.size();data.resize(pos+n);
         DWORD got=0;
@@ -61,6 +61,9 @@ inline bool api(const W& gh,const W& args,Bytes& data,size_t cap){
     }
     DWORD code=1;
     return WaitForSingleObject(proc.h,1000)==WAIT_OBJECT_0&&GetExitCodeProcess(proc.h,&code)&&code==0;
+}
+inline bool api(const W& gh,const W& args,Bytes& data,size_t cap){
+    return capture(gh,L"api --hostname github.com repos/FarmerJohnLYH/ImeSolo-Glass/releases/"+args,data,cap);
 }
 inline bool digest(const Bytes& b,const std::string& expected){
     BYTE hash[32];DWORD len=32;

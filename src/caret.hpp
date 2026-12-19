@@ -5,9 +5,17 @@
 struct Caret : Target {
     HWND edit=info.hwndFocus;
     bool native=false;
+    bool verifyLater=false;
+    bool committed(const std::wstring& text)const{
+        auto after=int(start+text.size());DWORD_PTR n=0;
+        if(!same()||pos()!=after||!msg(WM_GETTEXTLENGTH,0,0,n)||n<DWORD_PTR(after)||n>8*1024*1024)return false;
+        std::wstring buf(n+1,0);
+        return msg(WM_GETTEXT,buf.size(),LPARAM(buf.data()),n)&&n>=DWORD_PTR(after)&&
+              buf.compare(start,text.size(),text)==0&&same()&&pos()==after;
+    }
     int start=-1;
     bool msg(UINT id, WPARAM a, LPARAM b, DWORD_PTR& out) const {
-        return SendMessageTimeoutW(edit,id,a,b,SMTO_ABORTIFHUNG|SMTO_BLOCK,40,&out)!=0;
+        return SendMessageTimeoutW(edit,id,a,b,SMTO_ABORTIFHUNG|SMTO_BLOCK,id==EM_REPLACESEL?1000:150,&out)!=0;
     }
     bool selection(DWORD& a,DWORD& b) const {
         DWORD_PTR ignored{};
@@ -46,7 +54,11 @@ struct Caret : Target {
             DWORD a,b;
             if (!selection(a,b) || a!=start+keep || b!=DWORD(end)) return false;
         }
-        if (!same() || !msg(EM_REPLACESEL,TRUE,LPARAM(tail.c_str()),out)) return false;
-        return pos()==int(start+keep+tail.size());
+        if (!same()) return false;
+        // Cold font loading can block a classic Edit beyond the send timeout.
+        // Do not resend the edit. Delivery rechecks the exact range on its timer.
+        verifyLater=!msg(EM_REPLACESEL,TRUE,LPARAM(tail.c_str()),out) ||
+                    pos()!=int(start+keep+tail.size());
+        return !verifyLater;
     }
 };
