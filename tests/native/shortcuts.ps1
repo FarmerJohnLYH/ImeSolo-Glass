@@ -1,15 +1,11 @@
 # Exercise the shipping UI only on a new disposable Windows runner.
 # The two notification-icon callbacks are posted to the real tray owner.
 # All in-window input (including global conflicts) goes through Windows.
-param([string]$PortableDir = "$pwd\pack\ImeSolo")
+param([string]$PortableDir = "$pwd\pack\ImeSolo",[switch]$LoadControlsOnly)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or ![Environment]::UserInteractive) {throw 'Isolated interactive desktop required'}
 if (Get-Process ImeSolo -ErrorAction SilentlyContinue) {throw 'An instance is already running'}
 $null=New-Item -ItemType Directory -Path "$pwd\observations" -Force
-$dir=Join-Path $env:TEMP ('keys-'+[guid]::NewGuid().ToString('N'))
-$null=New-Item -ItemType Directory -Path $dir
-Copy-Item "$PortableDir\ImeSolo.exe" $dir
-if(Test-Path "$PortableDir\runtime"){Copy-Item "$PortableDir\runtime" $dir -Recurse}
 if (!('GlassKeyReview' -as [type])) {
 Add-Type -TypeDefinition @'
 using System;
@@ -96,6 +92,11 @@ public static class GlassKeyReview {
         }
         return false;
     }
+    public static int[] Position(int x,int y){
+        Rect r;
+        if(!GetWindowRect(Editor(),out r))throw new Exception("No rectangle");
+        return new int[]{r.x+(r.right-r.x)*x/404,r.y+(r.bottom-r.y)*y/504};
+    }
     public static void Click(int x,int y){
         Rect r;
         if(!GetWindowRect(Editor(),out r))throw new Exception("No rectangle");
@@ -141,6 +142,11 @@ public static class GlassKeyReview {
 }
 '@
 }
+if($LoadControlsOnly){return}
+$dir=Join-Path $env:TEMP ('keys-'+[guid]::NewGuid().ToString('N'))
+$null=New-Item -ItemType Directory -Path $dir
+Copy-Item "$PortableDir\ImeSolo.exe" $dir
+if(Test-Path "$PortableDir\runtime"){Copy-Item "$PortableDir\runtime" $dir -Recurse}
 function Shot([string]$Name) {
     Start-Sleep -Milliseconds 240
     & "$PSScriptRoot/snapshot.ps1" "hot-$Name"
