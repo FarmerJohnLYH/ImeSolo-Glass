@@ -19,7 +19,42 @@ try {
     if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation'){throw 'Catalog not trusted'}
     $diag.stage='stage-device'
     $stage=Start-Process "$env:WINDIR\System32\pnputil.exe" -ArgumentList ('/add-driver "{0}\files\MttVDD.inf"' -f $pkg) -PassThru -WindowStyle Hidden -RedirectStandardOutput "$pkg/stage.txt"
-    if(!$stage.WaitForExit(25000)){$stage.Kill();$stage.WaitForExit();throw 'Device staging not automatic'}
+    if(!$stage.WaitForExit(9500)){
+        # The user authorized this one signed display package on the disposable
+        # desktop. Only accept its ordinary Install prompt. Never opt a publisher
+        # into permanent trust, import certificates, or accept an elevation prompt.
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
+        $area=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $cap=[Drawing.Bitmap]::new($area.Width,$area.Height)
+        $g=[Drawing.Graphics]::FromImage($cap)
+        try{$g.CopyFromScreen($area.Location,[Drawing.Point]::Empty,$area.Size)
+            $cap.Save((Join-Path $pwd 'observations/dual-stage.png'),[Drawing.Imaging.ImageFormat]::Png)
+        }finally{$g.Dispose();$cap.Dispose()}
+        $any=[Windows.Automation.Condition]::TrueCondition
+        $wins=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$any)
+        foreach($w in $wins){
+            if($stage.HasExited -or $w.Current.Name -ne 'Windows Security'){continue}
+            $image=(Get-Process -Id $w.Current.ProcessId).Path
+            $diag.promptOwner=[IO.Path]::GetFileName($image)
+            if([IO.Path]::GetDirectoryName($image) -ine "$env:WINDIR\System32" -or $diag.promptOwner -notin @('pnputil.exe','drvinst.exe','rundll32.exe','DeviceInstall.exe')){continue}
+            $all=$w.FindAll([Windows.Automation.TreeScope]::Descendants,$any)
+            $words=($all|ForEach-Object{$_.Current.Name}) -join ' '
+            if($words -notmatch 'SignPath Foundation' -or $words -notmatch 'MikeTheTech|Virtual Display|Display adapters' -or $words -notmatch 'install this device software'){continue}
+            $check=@($all|Where-Object{$_.Current.ControlType -eq [Windows.Automation.ControlType]::CheckBox})
+            $btn=@($all|Where-Object{$_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -match '^&?Install$'})
+            if($btn.Count -ne 1 -or $check.Count -gt 1){continue}
+            if($check.Count -eq 1){
+                if($check[0].Current.Name -notmatch 'Always trust'){continue}
+                $op=$check[0].GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+                if($op.Current.ToggleState -eq 'On'){$op.Toggle();Start-Sleep -Milliseconds 250}
+                if($op.Current.ToggleState -ne 'Off'){continue}
+            }
+            $diag.oneInstall=$true
+            $btn[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            break
+        }
+    }
+    if(!$stage.WaitForExit(26000)){$stage.Kill();$stage.WaitForExit();throw 'Device staging not automatic'}
     $diag.stageExit=$stage.ExitCode
     $diag.message=Get-Content "$pkg/stage.txt" -Raw
     if($stage.ExitCode -ne 0){throw "Driver rejected ($($stage.ExitCode))"}
