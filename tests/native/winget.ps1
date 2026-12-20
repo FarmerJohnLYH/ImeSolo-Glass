@@ -1,5 +1,5 @@
 # Disposable Windows 2025 runner only. No access to private assets is needed by WinGet.
-param([switch]$FromWinGet)
+param([switch]$FromWinGet,[switch]$Loopback)
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or !$env:RUNNER_TEMP -or $env:RUNNER_ARCH -ne 'X64') {throw 'Hosted Windows only'}
 $root=$pwd.Path
@@ -18,6 +18,9 @@ function Download([string]$url,[string]$name,[string]$sha){
     if((Get-FileHash -LiteralPath $name).Hash -ne $sha){throw 'Hash mismatch'}
 }
 $changed=$false
+$server=$null
+if($Loopback){$FromWinGet=$true;$r.installedByWinGet=$true}
+$r.loopback=[bool]$Loopback
 try{
     $wm=Get-Command winget.exe -ErrorAction SilentlyContinue
     if(!$wm){
@@ -36,10 +39,24 @@ try{
         & winget.exe settings --enable LocalManifestFiles
         if($LASTEXITCODE){throw 'Local manifests unavailable'}
         $changed=$true
-        & winget.exe install --manifest $manifest --scope user --disable-interactivity --source winget --accept-source-agreements *> "$root/observations/install.txt"
+        if($Loopback){
+            # Only the candidate executable is served, on the disposable machine itself.
+            $servedir=New-Item -ItemType Directory "$tmp/http"
+            Copy-Item 'candidate/ImeSolo.exe' "$servedir/ImeSolo.exe"
+            $port=Get-Random -Minimum 40000 -Maximum 58000
+            $server=Start-Process python.exe -WorkingDirectory $servedir.FullName -ArgumentList @('-m','http.server',"$port",'--bind','127.0.0.1') -PassThru -NoNewWindow
+            Start-Sleep 2
+            if($server.HasExited){throw 'Local fixture could not bind'}
+            Copy-Item -LiteralPath $manifest -Destination "$tmp/manifest" -Recurse
+            $manifest="$tmp/manifest"
+            $yaml="$manifest/FarmerJohnLYH.ImeSolo.installer.yaml"
+            $spec=Get-Content $yaml -Raw
+            $spec.Replace('https://github.com/FarmerJohnLYH/ImeSolo/releases/download/v1.7.0/ImeSolo.exe',"http://127.0.0.1:$port/ImeSolo.exe")|Set-Content $yaml -Encoding utf8
+        }
+        & winget.exe install --manifest $manifest --scope user --disable-interactivity *> "$root/observations/install.txt"
         $r.installExit=$LASTEXITCODE
         if($r.installExit){throw 'Installation failed'}
-        $entries=@(Get-ChildItem -Path "$env:LOCALAPPDATA/Microsoft/WinGet/Packages/FarmerJohnLYH.ImeSolo_*" -Filter '*.exe' -File -Recurse)
+        $entries=@(Get-ChildItem -Path "$env:LOCALAPPDATA/Microsoft/WinGet/Packages" -Filter '*.exe' -File -Recurse | Where-Object {$_.FullName -like '*FarmerJohnLYH.ImeSolo*'})
         if($entries.Count -ne 1){throw 'Expected one installed executable'}
         $app=$entries[0].FullName
         if(!(Test-Path "$env:LOCALAPPDATA/Microsoft/WinGet/Links/imesolo.exe")){throw 'WinGet link missing'}
@@ -85,6 +102,7 @@ try{
     $r.pass=$true;$r.stage='complete'
 }finally{
     Save
+    if($server -and !$server.HasExited){$server.Kill($true)}
     if($changed){& winget.exe settings --disable LocalManifestFiles}
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

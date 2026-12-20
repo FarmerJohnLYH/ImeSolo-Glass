@@ -35,7 +35,7 @@ jobs:
           $null=New-Item -ItemType Directory -Force observations
           try {
             if ($env:OBS_ID -like 'winget-*') {
-              & ./tests/native/winget.ps1 -FromWinGet:($env:OBS_ID -like 'winget-live-*')
+              & ./tests/native/winget.ps1 -FromWinGet:($env:OBS_ID -like 'winget-live-*') -Loopback:($env:OBS_ID -like 'winget-local-*')
               exit 0
             }
             $archive='portable/ImeSolo-1.6.1-Full-Portable.zip'

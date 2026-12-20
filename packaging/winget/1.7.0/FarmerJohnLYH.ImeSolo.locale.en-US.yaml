@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 
 PackageIdentifier: FarmerJohnLYH.ImeSolo
 PackageVersion: 1.7.0
@@ -20,4 +20,4 @@ Tags:
 ReleaseNotesUrl: https://github.com/FarmerJohnLYH/ImeSolo/releases/tag/v1.7.0
 InstallationNotes: Install iFlyIME 3.0.1756 before dictating. Run imesolo and press F9 to start or stop. Exit the tray app before upgrading or uninstalling.
 ManifestType: defaultLocale
-ManifestVersion: 1.28.0
+ManifestVersion: 1.10.0
