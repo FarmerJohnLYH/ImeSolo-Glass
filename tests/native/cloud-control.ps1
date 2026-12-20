@@ -63,6 +63,8 @@ function Trial([string]$Kind) {
     }catch{
         $item.error=$_.Exception.Message
         $item.line=$_.InvocationInfo.ScriptLineNumber
+        $pidNow=[VendorProbe]::ForegroundPid()
+        $item.foreground=(Get-Process -Id $pidNow -ErrorAction SilentlyContinue).ProcessName
     }finally{
         $item.probe=$p
         if($app -and !$app.HasExited){
@@ -73,6 +75,12 @@ function Trial([string]$Kind) {
         Start-Sleep -Milliseconds 850
     }
 }
+# Some first runs display a separate Windows or vendor window before capture
+# starts. Record a cold run independently; never silently retry test evidence.
+$report.stage='cold-start'
+Trial 'cold-start'
+$report.cold=$report.trials[0]
+$report.trials=@()
 $report.stage='baseline'
 Trial 'online'
 $report.stage='program-control'

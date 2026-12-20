@@ -119,6 +119,7 @@ public sealed class CloudProbe {
         return GetForegroundWindow()==note && GetGUIThreadInfo(GetWindowThreadProcessId(note,out pid),ref gui) && gui.focus==edit;
     }
     public bool exactProcess;
+    public int warmMic,postMic;
     public int focusSamples,connectedDuringSpeech,activeAndConnected;
     public string[] texts {get{return updates.ToArray();}}
     private List<string> updates=new List<string>();
@@ -195,6 +196,7 @@ public sealed class CloudProbe {
             var timer=Stopwatch.StartNew();
             while(timer.ElapsedMilliseconds<6500){
                 Observe(home,voice,online,timer);
+                if(MicActive(processId))warmMic++;
                 if(popupSamples>0&&speechLogic&&timer.ElapsedMilliseconds>=1400)break;
                 Thread.Sleep(45);
             }
@@ -205,6 +207,8 @@ public sealed class CloudProbe {
             int duration=data.Length/16;
             while(timer.ElapsedMilliseconds<duration+5500){
                 Observe(home,voice,online,timer);
+                if(timer.ElapsedMilliseconds<=500&&MicActive(processId))warmMic++;
+                if(timer.ElapsedMilliseconds>=duration-750&&MicActive(processId))postMic++;
                 if(timer.ElapsedMilliseconds>500&&timer.ElapsedMilliseconds<duration-750){
                     if(connectedNow)connectedDuringSpeech++;
                     if(MicActive(processId)){activeSamples++;if(connectedNow)activeAndConnected++;}

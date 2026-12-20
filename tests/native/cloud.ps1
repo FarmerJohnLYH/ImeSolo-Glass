@@ -35,12 +35,22 @@ function Voice-Settings([bool]$Restore,[switch]$ReadOnly) {
     if([VendorProbe]::ForegroundPid() -ne $w.pid -and [CloudProbe]::Owned($w.pid,$w.x+210,$w.y+20)){
         [VendorProbe]::Click(($w.x+210),($w.y+20),$false)
     }
+    function Wait-Settings([string]$Part){
+        for($i=0;$i -lt 12;$i++){
+            if([VendorProbe]::ForegroundPid() -eq $w.pid){return}
+            if($i -in 3,8 -and [CloudProbe]::Owned($w.pid,$w.x+305,$w.y+24)){
+                [VendorProbe]::Click(($w.x+305),($w.y+24),$false)
+            }
+            Start-Sleep -Milliseconds 120
+        }
+        throw "Not foreground at $Part"
+    }
     function Click-Setting([int]$X,[int]$Y){
-        if([VendorProbe]::ForegroundPid() -ne $w.pid){throw 'Settings lost foreground'}
+        Wait-Settings "click-$X-$Y"
         [VendorProbe]::Click(($w.x+$X),($w.y+$Y),$false)
     }
     function Crop-Voice([string]$Name) {
-        if([VendorProbe]::ForegroundPid() -ne $w.pid){throw 'Settings obscured'}
+        Wait-Settings $Name
         $b=[Drawing.Bitmap]::new(700,260)
         $g=[Drawing.Graphics]::FromImage($b)
         try{$g.CopyFromScreen(($w.x+171),($w.y+85),0,0,$b.Size);$b.Save("$out/cloud-$Name.png",[Drawing.Imaging.ImageFormat]::Png)}
@@ -112,8 +122,17 @@ try {
     }
     if($editor -and !$editor.HasExited){$editor.Kill();$null=$editor.WaitForExit(2000)}
     if($report.requestedOff){
-        try{Voice-Settings $true;$report.restoreRequested=$true}
-        catch{$report.restoreError=$_.Exception.Message}
+        Start-Sleep -Milliseconds 1500
+        for($j=0;$j -lt 2;$j++){
+            try{
+                Voice-Settings $true
+                $report.restoreRequested=$true
+                break
+            }catch{
+                if($j){$report.restoreError=$_.Exception.Message}
+                else{$report.restoreRetry=$_.Exception.Message;Start-Sleep -Seconds 2}
+            }
+        }
     }
     if($probe -and $Phase -ne 'control'){$report.probe=$probe}
     if(Test-Path -LiteralPath $HomeDir){$report.excludedAfter=@(Offline-Files)}
