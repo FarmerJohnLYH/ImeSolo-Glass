@@ -61,12 +61,11 @@ async def serve(root: Path, doc: Path):
         env = {k: v for k, v in os.environ.items() if k.lower() in keep}
         pipe = asyncio.subprocess.PIPE
         child = await asyncio.create_subprocess_exec(
-            str(exe), "-NoProfile",
+            str(exe), "-NoLogo", "-NoProfile", "-Command", "-",
             stdin=pipe, stdout=pipe, stderr=pipe, env=env, cwd=doc.parent,
             creationflags=0x08000000)  # CREATE_NO_WINDOW: never activate a console
         # Reproduce the plain PowerShell stdin/stdout used by Windows
-        # OpenSSH, including banner and prompt. Some VS Code bootstraps wait
-        # for initial output before sending more commands. Never log commands,
+        # OpenSSH, using non-echoed stdin. Never log commands,
         # terminal output, server addresses or connection tokens.
         observed = set()
 
