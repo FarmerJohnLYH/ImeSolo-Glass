@@ -7,7 +7,7 @@ import verify
 from verify import require, flags, integer
 
 NATIVE = "e8254b734036e6573f0d23a29efb38e887251adf0f3ecb6b4a9d23540b28fbfc"
-TITLES = {5: "增强设置 · 快捷键与测试…", 302: "讯飞原版设置…", 11: "右击圆钮直接打开原版设置"}
+TITLES = {5: "增强设置…", 302: "讯飞原版设置…", 11: "右击圆钮直接打开原版设置"}
 MENUS = [
     ("02-toggle-off", 0, 11, True), ("05-direct", 1, 302, False),
     ("07-toggle-on", 1, 11, False), ("09-back", 2, 5, True), ("11-readonly", 2, 11, True)
@@ -26,13 +26,16 @@ def check(data, binary=None):
     require(re.fullmatch(r"[a-f0-9]{64}", digest), "missing candidate SHA-256")
     if binary:
         require(digest == hashlib.sha256(binary.read_bytes()).hexdigest(), "different candidate")
+    titles = TITLES
+    if digest == "34f85927b79b1ebe290a9a6d3213422a368f89f94505da9c54dbdfaf7f5eead2":
+        titles = {**TITLES, 5: "增强设置 · 快捷键与测试…"}
     launches = data["launches"]
     require(len(launches) == 3 and len(set(launches)) == 3 and
             all(type(pid) is int and pid > 0 for pid in launches), "three distinct launches required")
     for row, (label, index, command, checked) in zip(data["choices"], MENUS, strict=True):
         require(row["label"] == label and row["checked"] is checked and
                 integer(row, "app") == launches[index] and integer(row, "id") == command and
-                row["title"] == TITLES[command], f"wrong menu entry, app or check state: {label}")
+                row["title"] == titles[command], f"wrong menu entry, app or check state: {label}")
     for row, (label, index, orb, original) in zip(data["steps"], PAGES, strict=True):
         require(row["label"] == label and row["orb"] is orb and
                 integer(row, "app") == launches[index] and row["foreground"] is True,

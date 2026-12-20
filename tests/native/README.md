@@ -1,6 +1,6 @@
 # 讯飞输入法与听写浮窗回归
 
-[1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
+[1.7.0 方案 B 和 AI 安装复测](results/1.7.0-Windows.md) · [1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
 
 只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
 

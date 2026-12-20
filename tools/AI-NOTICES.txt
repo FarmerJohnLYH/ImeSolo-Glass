@@ -1,6 +1,6 @@
 ImeSolo optional offline text polishing / third-party notices
 
-This notice covers the optional components downloaded by ai-install.ps1.
+This notice covers the optional components used for local AI polishing.
 It does not license ImeSolo or the separate iFLYTEK recognition engine.
 
 1. Qwen3 0.6B dictation polish, v8b Q8_0, by liangyue36

@@ -1,0 +1,79 @@
+{
+  "pass": true,
+  "build": "D14DCAF7AC2B8E68EB6ACE197139E64F4E5D3A0C4641C63794CEAB0CBA1E282B",
+  "frames": [
+    {
+      "name": "01-default",
+      "enabled": false,
+      "pixel": [
+        250,
+        251,
+        255
+      ]
+    },
+    {
+      "name": "02-progress",
+      "enabled": false,
+      "pixel": [
+        247,
+        250,
+        252
+      ]
+    },
+    {
+      "name": "03-enabled",
+      "enabled": true,
+      "pixel": [
+        0,
+        167,
+        151
+      ]
+    },
+    {
+      "name": "04-reopened",
+      "enabled": true,
+      "pixel": [
+        0,
+        167,
+        151
+      ]
+    },
+    {
+      "name": "05-disabled",
+      "enabled": false,
+      "pixel": [
+        250,
+        251,
+        255
+      ]
+    },
+    {
+      "name": "06-reopened",
+      "enabled": false,
+      "pixel": [
+        250,
+        251,
+        255
+      ]
+    },
+    {
+      "name": "07-rejected",
+      "enabled": false,
+      "pixel": [
+        250,
+        251,
+        255
+      ]
+    }
+  ],
+  "stage": "complete",
+  "launches": [
+    2700,
+    5868,
+    7432,
+    3444
+  ],
+  "model": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43",
+  "rejected": 16,
+  "preserved": true
+}

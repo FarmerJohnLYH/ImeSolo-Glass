@@ -1,0 +1,145 @@
+{
+  "build": "D14DCAF7AC2B8E68EB6ACE197139E64F4E5D3A0C4641C63794CEAB0CBA1E282B",
+  "baseline": "34F85927B79B1EBE290A9A6D3213422A368F89F94505DA9C54DBDFAF7F5EEAD2",
+  "os": "10.0.20348.0",
+  "chineseAndSpaces": true,
+  "trials": {
+    "legacy": {
+      "exit": 1,
+      "ms": 787,
+      "proxyBlocked": false,
+      "iniUnchanged": true,
+      "log": []
+    },
+    "online": {
+      "exit": 0,
+      "ms": 4488,
+      "proxyBlocked": false,
+      "iniUnchanged": true,
+      "log": [
+        "source=online asset=runtime resume=65536",
+        "curl=0 http=206 os=0",
+        "verified=runtime",
+        "tar=0 os=0",
+        "source=online asset=model resume=65536",
+        "curl=0 http=206 os=0",
+        "verified=model",
+        "exit=0"
+      ],
+      "missing": [],
+      "model": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43"
+    },
+    "inference": {
+      "exit": 0,
+      "ms": 2797,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "text": "我觉得你再去把这个问题稍微再优化一下。"
+    },
+    "runtimeNetwork": {
+      "exit": 12,
+      "ms": 8554,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "log": [
+        "source=online asset=runtime resume=0",
+        "curl=7 http=0 os=0",
+        "source=online asset=runtime resume=0",
+        "curl=7 http=0 os=0",
+        "source=online asset=runtime resume=0",
+        "curl=7 http=0 os=0",
+        "exit=12"
+      ]
+    },
+    "modelNetwork": {
+      "exit": 15,
+      "ms": 8828,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "log": [
+        "source=offline asset=runtime",
+        "verified=runtime",
+        "tar=0 os=0",
+        "source=online asset=model resume=0",
+        "curl=7 http=0 os=0",
+        "source=online asset=model resume=0",
+        "curl=7 http=0 os=0",
+        "source=online asset=model resume=0",
+        "curl=7 http=0 os=0",
+        "exit=15"
+      ]
+    },
+    "badRuntime": {
+      "exit": 13,
+      "ms": 33,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "log": [
+        "source=offline asset=runtime",
+        "exit=13"
+      ]
+    },
+    "badModel": {
+      "exit": 16,
+      "ms": 825,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "log": [
+        "source=offline asset=runtime",
+        "verified=runtime",
+        "tar=0 os=0",
+        "source=offline asset=model",
+        "exit=16"
+      ]
+    },
+    "repair": {
+      "exit": 0,
+      "ms": 1254,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "log": [
+        "source=offline asset=runtime",
+        "verified=runtime",
+        "tar=0 os=0",
+        "source=offline asset=model",
+        "verified=model",
+        "backup=1",
+        "exit=0"
+      ],
+      "missing": [],
+      "model": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43"
+    },
+    "offlineInference": {
+      "exit": 0,
+      "ms": 2082,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "text": "我觉得你再去把这个问题稍微再优化一下。"
+    },
+    "repeat": {
+      "exit": 0,
+      "ms": 539,
+      "proxyBlocked": true,
+      "iniUnchanged": true,
+      "log": [
+        "ready=existing",
+        "exit=0"
+      ],
+      "missing": [],
+      "model": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43"
+    }
+  },
+  "complete": true,
+  "stage": "complete",
+  "effectivePolicy": "Restricted",
+  "policyProbeExit": 0,
+  "restricted": true,
+  "scriptRejected": true,
+  "runtimeCached": true,
+  "modelCached": true,
+  "runtimeVerified": true,
+  "modelVerified": true,
+  "badRuntimeUnpublished": true,
+  "badModelUnpublished": true,
+  "previousIntact": true
+}

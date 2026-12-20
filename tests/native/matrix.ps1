@@ -53,7 +53,7 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:CHECK_ORB='1'
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
-    if($Suite -in 'route','cloud','ssh','display','dual'){$env:USE_VENDOR='1'}
+    if($Suite -in 'route','cloud','ssh','display','dual','shortcuts'){$env:USE_VENDOR='1'}
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60
     $vendorState=Get-Content -Raw ./observations/vendor.json | ConvertFrom-Json
     if($vendorState.stage -ne 'pass' -or !$vendorState.registered -or !$vendorState.typed){

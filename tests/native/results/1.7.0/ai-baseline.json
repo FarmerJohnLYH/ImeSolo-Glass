@@ -1,0 +1,13 @@
+{
+  "version": "1.6.1",
+  "sha": "34F85927B79B1EBE290A9A6D3213422A368F89F94505DA9C54DBDFAF7F5EEAD2",
+  "policy": "Restricted",
+  "restricted": 1,
+  "defaultPolicy": "Unrestricted",
+  "defaultExit": 0,
+  "llama-b9000-bin-win-cpu-x64.zipHttp": "200",
+  "llama-b9000-bin-win-cpu-x64.zipCurl": 0,
+  "llama-b9000-bin-win-cpu-x64.zip": "8294E287933D3212AA93A32E1CEB800722BEDE14D9692D405679D4BA77CF05DB",
+  "qwen3-0.6b-polish-v8b-q8_0.gguf": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43",
+  "infer": 0
+}

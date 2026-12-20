@@ -106,7 +106,7 @@ def vendor(folder, suite):
     png(folder, "vendor-committed")
 
 
-def verify_stages(folder, name, o):
+def verify_stages(folder, name, o, *, hud=True):
     english = name.endswith("-en")
     mode = 1 if english else 2
     require(o["requestedEnglish"] is english and integer(o, "dictationImeOpen") == mode,
@@ -129,9 +129,11 @@ def verify_stages(folder, name, o):
         # The short stop animation can end before the 55 ms screenshot.
         if i == 3:
             require(state in (1, 2, 3) and type(f["hudVisible"]) is bool, "invalid stop frame")
+            if not hud:
+                require(f["hudVisible"] is False, "disabled HUD visible at stop")
         else:
             live = i in (1, 2)
-            require(state == (2 if live else 1) and f["hudVisible"] is live, f"{stage}: HUD or orb")
+            require(state == (2 if live else 1) and f["hudVisible"] is (live and hud), f"{stage}: HUD or orb")
         png(folder, f"{name}-{stage}")
 
 
@@ -214,15 +216,21 @@ def dictation(folder, suite, name, d):
     expected = PHRASE * (68 if suite == "long" else 2)
     require(d["expected"] == expected, "reference text or repetition count")
     o = d["observations"]
-    flags(o, "started stopped beforeStop exact caret startOverlay stopOverlay checkOrb orbRecording orbReset languageVerified")
+    flags(o, "started stopped beforeStop exact caret checkOrb orbRecording orbReset languageVerified")
+    hud = suite != "hud-hidden"
+    require(o["startOverlay"] is hud and o["stopOverlay"] is hud, "wrong start or stop HUD state")
+    if not hud:
+        require(integer(o, "overlaySamples") == 0, "disabled HUD appeared")
+    else:
+        require(integer(o, "overlaySamples") > 0, "missing HUD")
     require(o["phase"] == "pass" and o["failure"] is None and integer(o, "foregroundEvents") == 0 and
-            integer(o, "samples") >= integer(o, "overlaySamples") > 0, "focus or overlay observation failed")
+            integer(o, "samples") > 0 and integer(o, "samples") >= integer(o, "overlaySamples"), "focus or overlay observation failed")
     require(o["input"].startswith("CABLE Output") and o["output"].startswith("CABLE Input"),
             "wrong virtual audio devices")
     # Anonymous accessibility events may be internal to an editor. Without a
     # target-specific trace we cannot label that run a clean no-event pass.
     require(integer(o, "focusEvents") == 0, "focus event observed; review target before accepting")
-    verify_stages(folder, name, o)
+    verify_stages(folder, name, o, hud=hud)
     first_prefix, count = verify_trace(o, expected, suite)
     if app in ("Edge", "Chrome", "Firefox"):
         require(integer(o, "blurCount") == 0 and integer(o, "domStart") == integer(o, "domEnd") ==

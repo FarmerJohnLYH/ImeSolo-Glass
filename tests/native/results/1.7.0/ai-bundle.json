@@ -1,0 +1,17 @@
+{
+  "pass": true,
+  "archive": "6FDBD31793A950E1026DAC28FFF216F2462E85FB7733A6368D50E10710C46DD1",
+  "build": "D14DCAF7AC2B8E68EB6ACE197139E64F4E5D3A0C4641C63794CEAB0CBA1E282B",
+  "model": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43",
+  "install-polish": {
+    "exit": 0,
+    "ms": 1169
+  },
+  "test-polish": {
+    "exit": 0,
+    "ms": 2450
+  },
+  "text": "我觉得你再去把这个问题稍微再优化一下。",
+  "localReuse": true,
+  "iniUnchanged": true
+}

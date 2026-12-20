@@ -16,7 +16,7 @@
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi, stockVoice, toggleOriginal };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi, stockVoice, toggleOriginal, shortcutTest };
 
 class App {
     update::Manager updates;
@@ -29,10 +29,34 @@ class App {
         ai.start(hud.hwnd,last,stream.live.target,stream.live.active&&stream.live.shown==last);
         if(ai.job)aiStatus=L"整理中…";
     }
-    void switchAI(bool enabled){
+    static constexpr UINT_PTR installProgress=12;
+    bool showHud=true;
+    void syncPanel(){
+        const bool installing=ai.job&&ai.job->setup;
+        auto note=installing?ai.progress():aiStatus;
+        if(!installing&&note.empty()&&!ai.enabled&&!polish::installed())
+            note=L"首次开启需下载约 625 MiB";
+        keys.panelState(showHud,ai.enabled,installing,!ifly::folder().empty(),originalSettings(),note);
+    }
+    void toggleHud(){
+        const auto& path=keys.settingsPath();
+        const bool value=!showHud;
+        if(path.empty()||!WritePrivateProfileStringW(L"Interface",L"ShowHud",value?L"1":L"0",path.c_str())||
+            (GetPrivateProfileIntW(L"Interface",L"ShowHud",!value,path.c_str())!=0)!=value){
+            notify(L"无法保存浮窗设置，请检查目录权限");
+            return;
+        }
+        showHud=value;
+    }
+    bool switchAI(bool enabled){
         ai.stop();
         aiStatus.clear();
-        if(!ai.save(enabled))notify(L"无法保存设置，请检查目录权限");
+        if(!ai.save(enabled)){
+            aiStatus=L"设置未保存，请检查目录权限";
+            if(!recording)notify(aiStatus);
+            return false;
+        }
+        return true;
     }
     Hotkeys keys;
     status::Icons icons;
@@ -133,15 +157,17 @@ class App {
         if(!ai.output.empty())AppendMenuW(m,MF_ENABLED,copyAi,L"复制润色结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         bool installed=!ifly::folder().empty();
-        AppendMenuW(m,flags,shortcuts,L"增强设置 · 快捷键与测试…");
+        AppendMenuW(m,flags,shortcuts,L"增强设置…");
         AppendMenuW(m,installed?flags:MF_GRAYED,ifly::correct,L"讯飞原版设置…");
         AppendMenuW(m,(installed?flags:MF_GRAYED)|(installed&&originalSettings()?MF_CHECKED:0),
                     toggleOriginal,L"右击圆钮直接打开原版设置");
+        AppendMenuW(m,flags,shortcutTest,L"测试快捷键");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         if(installed)AppendMenuW(m,flags,stockVoice,L"讯飞原版语音输入");
         ifly::add(m,flags);
         std::wstring aiLabel=L"AI 润色";
-        if(!aiStatus.empty())aiLabel+=L" · "+aiStatus;
+        if(ai.job&&ai.job->setup)aiLabel+=L" · "+ai.progress();
+        else if(!aiStatus.empty())aiLabel+=L" · "+aiStatus;
         else if(!ai.enabled&&!polish::installed())aiLabel+=L"（首次下载 625 MB）";
         AppendMenuW(m,flags|(ai.enabled?MF_CHECKED:0)|(ai.job&&ai.job->setup?MF_GRAYED:0),aiToggle,aiLabel.c_str());
         AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
@@ -179,12 +205,12 @@ class App {
             if(copyText(hud.hwnd,ai.output))notify(L"已复制润色结果");
             return;
         }
-        if(id==aiToggle&&!recording){
+        if(id==aiToggle&&!recording&&!(ai.job&&ai.job->setup)){
             if(ai.enabled)switchAI(false);
-            else if(polish::installed())switchAI(true);
             else if(!ai.job){
-                aiStatus=L"正在下载…";
+                aiStatus=L"正在检查组件…";
                 ai.download(hud.hwnd);
+                SetTimer(hud.hwnd,installProgress,400,nullptr);
             }
             return;
         }
@@ -202,14 +228,15 @@ class App {
             if (id == discard || (id == local && !finishing)) {
                 finishing = true;
                 worker.end(id == discard);
-                hud.listen(L"",true);
+                if(showHud)hud.listen(L"",true);
                 refresh();
             }
             return;
         }
-        if (id == shortcuts) {
+        if (id == shortcuts||id==shortcutTest) {
             hide();
-            if (!keys.show()) notify(L"无法打开快捷键设置");
+            syncPanel();
+            if (!(id==shortcutTest?keys.showTest():keys.show())) notify(L"无法打开增强设置");
         } else if (id == local) {
             awaitAI=false;ai.stop();
             if(!ai.job)aiStatus.clear();
@@ -219,7 +246,8 @@ class App {
             recording = true;
             KillTimer(hud.hwnd,releaseEscId);
             if(!escape)escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
-            hud.listen(keys.label());
+            if(showHud)hud.listen(keys.label());
+            else hide();
         }
     }
     void result(UINT msg, std::wstring s) {
@@ -269,33 +297,49 @@ class App {
         case StatusOrb::openSettings:
             if(!recording)command(originalSettings()?int(ifly::correct):shortcuts);
             return 0;
+        case Hotkeys::setting:
+            if(!keys.editing()||recording)return 0;
+            switch(wp){
+                case Hotkeys::toggleHud:toggleHud();break;
+                case Hotkeys::toggleAi:command(aiToggle);break;
+                case Hotkeys::toggleRoute:toggleSettings();break;
+                case Hotkeys::openOriginal:
+                    keys.closePanel();
+                    command(ifly::correct);
+                    return 0;
+                default:return 0;
+            }
+            syncPanel();
+            return 0;
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
-            if (recording && !finishing) {hud.meter(int(wp));orb.meter(int(wp));}
+            if (recording && !finishing) {if(showHud)hud.meter(int(wp));orb.meter(int(wp));}
             return 0;
         case polish::completed:{
             auto j=ai.job;
             if(!j||!j->done)return 0;
             ai.job.reset();
             if(j->setup){
+                KillTimer(w,installProgress);
                 if(!j->code){
-                    switchAI(true);
-                    if(!recording)notify(L"离线 AI 润色已开启");
+                    if(switchAI(true)&&!recording&&!keys.editing())notify(L"离线 AI 润色已开启");
                 }else{
-                    aiStatus=L"安装失败 "+std::to_wstring(j->code);
-                    if(!recording)notify(L"模型安装失败，保留原文。请检查网络和磁盘");
+                    aiStatus=polish::message(j->code);
+                    if(!recording)hud.show(L"AI 润色安装失败",L"错误 "+std::to_wstring(j->code),aiStatus,6500);
                 }
+                if(keys.editing())syncPanel();
                 return 0;
             }
             if(j->cancel||!ai.enabled||recording)return 0;
             ai.output=std::move(j->result);
-            if(ai.output.empty()){aiStatus=L"润色失败，保留原文";return 0;}
-            if(ai.output==last){aiStatus=L"已保留原文";return 0;}
+            if(ai.output.empty()){aiStatus=L"润色失败，保留原文";if(keys.editing())syncPanel();return 0;}
+            if(ai.output==last){aiStatus=L"已保留原文";if(keys.editing())syncPanel();return 0;}
             LASTINPUTINFO li{sizeof li,0};
             if(j->tick&&stream.live.target.native&&stream.live.shown==last&&
                GetLastInputInfo(&li)&&li.dwTime==j->tick&&!Target::modified())
                 j->applied=stream.live.apply(ai.output);
             aiStatus=j->applied?L"已润色":L"可复制润色结果";
+            if(keys.editing())syncPanel();
             return 0;
         }
         case update::finished:{
@@ -328,6 +372,8 @@ class App {
             if (!keys.start(w)) {
                 hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
             }
+            showHud=keys.settingsPath().empty()||GetPrivateProfileIntW(
+                L"Interface",L"ShowHud",1,keys.settingsPath().c_str())!=0;
             refresh(true);
             return 0;
         case WM_HOTKEY: {
@@ -356,6 +402,11 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
+            if(wp==installProgress){
+                if(!ai.job||!ai.job->setup)KillTimer(w,installProgress);
+                else if(keys.editing())syncPanel();
+                return 0;
+            }
             if(wp==releaseEscId){releaseEsc();return 0;}
             if(wp==update::timer){
                 if(!recording&&!keys.editing()){

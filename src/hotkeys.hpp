@@ -1,5 +1,5 @@
 #pragma once
-#include "glass.hpp"
+#include "settings_panel.hpp"
 #include <array>
 #include <windowsx.h>
 #include <string>
@@ -7,10 +7,16 @@
 // A successful registration is retained, not released and re-acquired after
 // the check. Existing bindings remain live until the ini write succeeds.
 class Hotkeys {
+public:
+    static constexpr UINT setting=WM_APP+69;
+    enum Action : int {toggleHud=3,toggleAi,openOriginal,toggleRoute};
+private:
     using Str=std::wstring;
     static constexpr UINT candidate=WM_APP+68;
     static constexpr int primary=0,test=1,closeButton=2;
-    static constexpr int width=376,height=324;
+    static constexpr int width=404,height=504,count=7;
+    bool hudOn=true,aiOn=false,installing=false,hasOriginal=false,direct=true;
+    Str aiNote;
     WORD current=VK_F9;
     bool active=false,testing=false,bad=false;
     HWND owner{},editor{};
@@ -22,7 +28,15 @@ class Hotkeys {
     WORD armed=0;
     HHOOK captureHook{};
     static inline Hotkeys* recording=nullptr;
-    RECT zones[3]{{123,115,253,213},{108,251,268,296},{312,20,356,64}};
+    static inline constexpr RECT zones[count]{
+        {23,73,381,131},{274,443,378,483},{339,21,381,62},
+        {23,197,381,252},{23,252,381,307},{23,319,381,373},{23,373,381,438}
+    };
+    bool enabled(int id)const{
+        if(id==toggleAi)return !installing;
+        if(id==test)return active;
+        return (id!=toggleRoute&&id!=openOriginal)||hasOriginal;
+    }
     static std::wstring settingsFile(){
         wchar_t exe[MAX_PATH]{};
         auto n=GetModuleFileNameW(nullptr,exe,MAX_PATH);
@@ -90,7 +104,7 @@ class Hotkeys {
     }
     void status(){
         if(!active)note(L"无法全局注册，请重新设置",true);
-        else note(L"点击上方按键即可修改");
+        else note(L"无冲突 · 点击键帽修改");
     }
     void commit(WORD k){
         bool reuse=active&&current==k;
@@ -139,11 +153,12 @@ class Hotkeys {
         disarm();
         if(k==VK_ESCAPE){status();return;}
         if(k==MAKEWORD(VK_F4,MOD_ALT)){DestroyWindow(editor);return;}
-        if(LOBYTE(k)==VK_F12){note(L"F12 是 Windows 调试保留键，请换一个组合",true);return;}
+        if(LOBYTE(k)==VK_F12){note(L"F12 是系统保留键，请换一个",true);return;}
         if(!allowed(k)){note(L"此按键无法作为全局快捷键",true);return;}
         commit(k);
     }
     void action(int id){
+        if(!enabled(id)){draw();return;}
         if(id==closeButton){DestroyWindow(editor);return;}
         disarm();hit=-1;
         if(id==test){
@@ -154,6 +169,11 @@ class Hotkeys {
             return;
         }
         testing=false;
+        if(id>=toggleHud&&id<=toggleRoute){
+            status();
+            PostMessageW(owner,setting,id,0);
+            return;
+        }
         if(id==primary){
             capture=0;recording=this;
             captureHook=SetWindowsHookExW(WH_KEYBOARD_LL,keyProc,GetModuleHandleW(nullptr),0);
@@ -164,7 +184,7 @@ class Hotkeys {
     }
     int at(LPARAM lp)const{
         POINT p{LONG(GET_X_LPARAM(lp)/scale),LONG(GET_Y_LPARAM(lp)/scale)};
-        for(int i=0;i<3;i++)if(PtInRect(zones+i,p))return i;
+        for(int i=0;i<count;i++)if(enabled(i)&&PtInRect(zones+i,p))return i;
         return -1;
     }
     void draw(){
@@ -173,30 +193,73 @@ class Hotkeys {
         surface.draw(editor,{r.left,r.top},width,height,scale,[&](glass::Canvas& c){paint(c);});
     }
     void paint(glass::Canvas& c){
-        using namespace glass;
-        for(int j=1;j<=9;++j)c.box(11-j,14-j,354+2*j,300+2*j,32+j,0,0x0c163c48);
-        c.fade(10,9,356,304,32,clear?0xeaffffff:0xffffffff,clear?0xe2dceef8:0xffdceef8,58);
-        c.box(10,9,356,304,32,0,0xffffffff,1.6f);
-        c.box(13,12,350,298,30,0,0x75ffffff,1);
-        if(hot==closeButton||focus==closeButton)c.box(318,26,32,32,16,0xb0ffffff,focus==closeButton?teal:0);
-        c.line(328,36,340,48,muted,1.6f);c.line(328,48,340,36,muted,1.6f);
-        c.wave(188,49,1.05f,0xff00ac91);
-        c.text(L"听写快捷键",25,68,326,38,23,ink,true,1);
+        namespace ui=settings_ui;
+        auto hover=[&](int id){
+            if(!enabled(id)||(hot!=id&&focus!=id))return;
+            const auto& z=zones[id];
+            c.box(z.left+3,z.top+2,z.right-z.left-6,z.bottom-z.top-4,12,
+                id==down?0xb3d3efef:0x7affffff,id==focus?ui::accent:0,1.5f);
+        };
+        ui::shell(c,clear);
+        hover(closeButton);
+        c.line(353,35,366,48,ui::text,1.6f);c.line(353,48,366,35,ui::text,1.6f);
+
+        ui::card(c,73,112,131);
+        hover(primary);ui::keyboard(c,103);
         bool editing=capture>=0;
         auto key=editing?name(MAKEWORD(0,held())):name(current);
-        bool waiting=editing&&key==L"请按键";
-        int kw=waiting?168:std::clamp(int(key.size())*13+48,130,312);
-        int x=(width-kw)/2;
-        zones[primary]={x,115,x+kw,213};
+        if(key.size()>18)key.erase(std::remove(key.begin(),key.end(),L' '),key.end());
+        bool longKey=key.size()>20;
+        int kw=std::clamp(int(key.size())*9+28,88,longKey?198:153);
+        int x=329-kw;
         bool glow=editing||focus==primary||hot==primary;
-        for(int i=1;i<=6;++i)c.box(x-i,121-i,kw+2*i,94+2*i,24+i,0,0x11164159);
-        c.box(x,120,kw,94,24,0xffbcd1de);
-        c.fade(x,115,kw,94,24,0xffffffff,glow?0xffcff6ee:0xffe1edf7,78);
-        c.box(x,115,kw,94,24,0,glow?0xff009684:0xffffffff,2);
-        c.text(key,x+4,115,kw-8,90,waiting?28:key.size()<=3?39:key.size()<=8?26:key.size()<=19?21:key.size()<=26?16:13,editing?teal:ink,true,1);
-        c.text(message,20,218,336,34,message.size()>22?12:15,bad?0xffab3828:muted,false,1);
-        if(hot==test||focus==test)c.box(108,253,160,40,20,0xb0ffffff,focus==test?teal:0);
-        c.text(testing?L"结束测试":L"测试快捷键",108,251,160,44,16,active?teal:muted,true,1);
+        c.text(longKey?L"按键":L"听写快捷键",82,80,x-83,46,longKey?13:16,ui::text,true);
+        c.box(x-1,89,kw+2,32,10,0x29325376);
+        c.fade(x,87,kw,31,9,0xffffffff,glow?0xffd5f7f0:0xffdeebf8,75);
+        c.box(x,87,kw,31,9,0,glow?ui::highlight:0xa8ffffff,1.4f);
+        c.text(key,x+2,86,kw-4,32,
+            key.size()<=8?17:key.size()<=17?15:key.size()<=26?12:10,
+            editing?ui::accent:ui::text,true,1);
+        ui::pencil(c,103,glow?ui::accent:ui::text);
+        ui::chip(c,158);
+        c.text(L"听写引擎",82,135,110,46,16,ui::text,true);
+        c.text(L"讯飞原版离线",189,135,177,46,16,ui::muted,false,2);
+
+        ui::card(c,197,110,252);
+        hover(toggleHud);hover(toggleAi);
+        ui::windowIcon(c,225);
+        c.text(L"听写浮窗",82,202,148,46,16,ui::text,true);
+        ui::toggle(c,225,hudOn,true,down==toggleHud);
+        ui::sparkles(c,279);
+        c.text(L"AI 润色",82,aiNote.empty()?257:254,186,aiNote.empty()?44:27,16,ui::text,true);
+        c.text(aiNote,82,279,224,21,aiNote.size()>16?11.5f:12.5f,ui::muted);
+        ui::toggle(c,279,aiOn,!installing,down==toggleAi);
+
+        ui::card(c,319,119,373);
+        hover(openOriginal);hover(toggleRoute);
+        auto native=hasOriginal?ui::text:ui::disabled;
+        ui::gear(c,346,native);
+        c.text(L"原版设置",82,323,181,46,16,native,true);
+        ui::external(c,346,native);
+        c.text(L"右键直接打开原版设置",42,379,260,27,15.5f,native,true);
+        c.text(hasOriginal?L"从托盘菜单返回增强设置":L"未检测到讯飞输入法",42,404,270,26,13.5f,ui::muted);
+        ui::toggle(c,405,hasOriginal&&direct,hasOriginal,down==toggleRoute);
+
+        hover(test);
+        auto color=bad?0xffac3c30:ui::accent;
+        if(bad){
+            c.box(33,456,15,15,7.5f,0,color,1.4f);
+            c.line(40.5f,459,40.5f,464,color);
+            c.box(39.5f,466,2,2,1,color);
+        }else if(editing||testing){
+            c.box(33,456,15,15,7.5f,0x4a09ac99);
+            c.box(37,460,7,7,3.5f,color);
+        }else{
+            c.box(33,456,15,15,7.5f,color);
+            c.check(40,463,0xffffffff);
+        }
+        c.text(message,55,444,219,38,message.size()>18?11:12.5f,bad?color:ui::muted);
+        c.text(testing?L"结束测试":L"测试快捷键",274,444,104,38,14,active?ui::accent:ui::disabled,true,1);
     }
     LRESULT window(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         switch(msg){
@@ -209,7 +272,7 @@ class Hotkeys {
             SetCursor(LoadCursorW(nullptr,hot<0?IDC_ARROW:IDC_HAND));
             return 0;
         }
-        case WM_MOUSELEAVE:hot=-1;draw();return 0;
+        case WM_MOUSELEAVE:if(hot>=0){hot=-1;draw();}return 0;
         case WM_LBUTTONDOWN:{
             down=at(lp);focus=-1;
             if(down<0){
@@ -238,7 +301,13 @@ class Hotkeys {
             if(lp&(1L<<30))return 0;
             if(wp==VK_ESCAPE){DestroyWindow(w);return 0;}
             if(wp==VK_TAB){
-                focus=(focus+1)%3;
+                static constexpr int order[]{primary,toggleHud,toggleAi,openOriginal,toggleRoute,test,closeButton};
+                int step=(held()&MOD_SHIFT)?-1:1;
+                int pos=0;
+                while(pos<count&&order[pos]!=focus)++pos;
+                if(pos==count)pos=step>0?-1:0;
+                do{pos=(pos+step+count)%count;}while(!enabled(order[pos]));
+                focus=order[pos];
                 draw();return 0;
             }
             if((wp==VK_RETURN||wp==VK_SPACE)&&focus>=0){action(focus);return 0;}
@@ -283,6 +352,18 @@ public:
         return active;
     }
     bool editing()const{return editor!=nullptr;}
+    void closePanel(){if(editor)DestroyWindow(editor);}
+    void panelState(bool hud,bool ai,bool busy,bool installed,bool route,const Str& note=L""){
+        if(hudOn==hud&&aiOn==ai&&installing==busy&&hasOriginal==installed&&
+           direct==route&&aiNote==note)return;
+        hudOn=hud;aiOn=ai;installing=busy;hasOriginal=installed;direct=route;aiNote=note;
+        draw();
+    }
+    bool showTest(){
+        if(!show())return false;
+        if(active&&!testing)action(test);
+        return true;
+    }
     const Str& settingsPath()const{return path;}
     Str label()const{return name(current);}
     bool show(){
