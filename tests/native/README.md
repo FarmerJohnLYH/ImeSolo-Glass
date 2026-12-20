@@ -1,13 +1,13 @@
 # 讯飞输入法与听写浮窗回归
 
-[1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
+[1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
 
 只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
 
 ## 复跑
 
 1. 在本私有仓库中临时将 [desktop.yml.example](desktop.yml.example) 复制到默认分支的 `.github/workflows/desktop-regression.yml`。模板只有手动入口，日常提交不会运行。测试完成可删除临时入口。
-2. 在 Actions 选择 **IME desktop regression → Run workflow**，选择要检查的分支和下表中的一组。每组使用全新桌面。默认从私有的 v1.5.0 完整便携包取 runtime，再换成本次从源码构建的程序和外观工具。保留 GitHub 托管运行器的计时和用量限制。
+2. 在 Actions 选择 **IME desktop regression → Run workflow**，选择要检查的分支和下表中的一组。每组使用全新桌面。默认从代码目录的 1.6.1 完整便携包校验并提取 runtime，再换成本次从源码构建的程序和外观工具。保留 GitHub 托管运行器的计时和用量限制。
 3. 下载该次的 observations 压缩包。检查每个 JSON、六阶段 PNG 及下方验收结果。测试前请核对工作流运行的提交、二进制 SHA-256 和软件版本。获取最新版编辑器时版本可能变化，下载、验签、启动或授权界面阻塞均须另记。
 4. 只复查已有证据时，解压到本地，使用 Python 3.10 或更新版运行下列命令。校验器仅用标准库，报告目录须包含同一次运行的 vendor.json、vendor-committed.png、目标 JSON 和截图。失败和缺测的返回值均非零。
 
@@ -25,6 +25,15 @@ python -B tests/native/test_verify.py -v
 python tests/native/verify.py stress observations
 if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
 ```
+
+## 1.6.1 增补用例
+
+- [设置入口切换](route.md) 检查圆钮右击、托盘两个独立入口、重启、只读配置和未安装回退。
+- [原版语音联网对照](cloud.md) 用全新桌面、未登录的官方进程和公开测试录音。附加网络规则仅在独立临时机针对该语音进程生效。
+- [词库及纠错](lex.md) 在未登录的临时机验证新增、实打、删除、分类词库和纠错开关，避免污染个人词库。
+- [VS Code Remote-SSH](ssh.md) 只使用临时回环端点和临时文档。
+- [Office 与显示器](display.md) 先检查真实应用与显示器。没有的环境列为阻塞。仅在明确允许的临时测试机选择 dual，单屏与办公应用探测请选择 display。
+- [测试账号同步](account.md) 需要本人从手机明确授权，独立于无人值守作业。请勿把登录二维码或账户资料存入测试记录。
 
 ## 用例目录
 
@@ -74,3 +83,13 @@ python tests/native/verify.py stress observations
 - 保留首次失败证据与修复后的重跑结果。不要把流程退出码、下载成功、浏览器通过或后台文件变化当作登录后 IDE 聊天框、远程开发或其他程序通过。不得上传账号会话、验证码、登录二维码或个人桌面截图。
 
 `observe.ps1` 保留旧入口。可选的 `controls` 模式仅用于在临时记事本诊断输入法响应，不作为兼容性结论。驱动仅供独立测试，不随便携版分发。
+
+### 1.6.1 已归档记录
+
+下载 [Windows-1.6.1-Checks.zip](https://github.com/FarmerJohnLYH/linshi/blob/ime-review-20261219/ImeSolo/1.6.1/Windows-1.6.1-Checks.zip) 后，在本仓库根目录运行下列命令。原始记录与包的 SHA-256 见[本次结果](results/1.6.1-Windows.md)。无需 Windows、网络或登录信息。
+
+```sh
+python -B tests/native/replay-review.py Windows-1.6.1-Checks.zip
+```
+
+返回码 0 为全部满足，1 为检查失败或归档有误，2 为有条件未满足。账号同步、界面评审、候选栏截图比对不以重放脚本替代。云端专项会明确区分客户端停麦和断网后持续收音。

@@ -84,6 +84,31 @@ class ValidatorSelfTest(unittest.TestCase):
             rc = verify.main()
         self.assertEqual(rc, 0 if accepted else 1, stream.getvalue())
 
+    def test_hidden_hud_only_accepts_explicit_hidden_suite(self):
+        name = "Notepad-hidden"
+        for stage in verify.STAGES:
+            self.png(name + "-" + stage)
+        data = synthetic_editor("Notepad", False)
+        obs = data["observations"]
+        with self.assertRaises(ValueError):
+            verify.dictation(self.folder, "hud-hidden", name, data)
+        obs.update(startOverlay=False, stopOverlay=False, overlaySamples=0)
+        for event in obs["orbFrames"]:
+            event["hudVisible"] = False
+        verify.dictation(self.folder, "hud-hidden", name, data)
+        with self.assertRaises(ValueError):
+            verify.dictation(self.folder, "extra", name, data)
+        for event in obs["orbFrames"]:
+            event["hudVisible"] = True
+            with self.subTest(stage=event["stage"]), self.assertRaises(ValueError):
+                verify.dictation(self.folder, "hud-hidden", name, data)
+            event["hudVisible"] = False
+        for key in ("overlaySamples", "focusEvents", "foregroundEvents"):
+            obs[key] = 1
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                verify.dictation(self.folder, "hud-hidden", name, data)
+            obs[key] = 0
+
     def test_absent_reports(self):
         for suite in verify.SUITES:
             with self.subTest(suite=suite):

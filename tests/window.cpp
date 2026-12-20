@@ -60,23 +60,47 @@ struct KeyProbe {
         keys.show();pump(250);
         if(!IsWindow(keys.editor)){puts("NO EDITOR");return 11;}
         check(IsWindowVisible(keys.editor),"visible");
+        auto press=[&](int x,int y){click(keys.editor,int(x*keys.scale),int(y*keys.scale));};
+        auto panelAction=[&](int x,int y,int expect){
+            press(x,y);
+            MSG msg{};
+            bool sent=PeekMessageW(&msg,parent,Hotkeys::setting,Hotkeys::setting,PM_REMOVE)!=FALSE;
+            if(expect<0?sent:(!sent||msg.wParam!=WPARAM(expect))){
+                printf("FAIL settings event at %d,%d expected %d\n",x,y,expect);
+                ++failed;
+            }
+        };
+        keys.panelState(true,false,false,true,true);
         snapshot(keys.surface,"idle.raw");
+        panelAction(335,226,Hotkeys::toggleHud);
+        panelAction(335,280,Hotkeys::toggleAi);
+        panelAction(335,345,Hotkeys::openOriginal);
+        panelAction(335,405,Hotkeys::toggleRoute);
+        keys.panelState(false,false,true,false,false,L"正在下载 50%");
+        panelAction(335,280,-1); // no duplicate model downloads
+        panelAction(335,345,-1); // disabled without original client
+        panelAction(335,405,-1);
+        snapshot(keys.surface,"progress.raw");
+        keys.panelState(true,true,false,true,false);
+        snapshot(keys.surface,"ai-enabled.raw");
+        keys.panelState(true,false,false,true,true);
+        printf("PANEL events verified, cumulative failures=%d\n",failed);
         bool occupied=RegisterHotKey(parent,99,MOD_CONTROL|MOD_SHIFT,'Y');
         check(occupied,"reserve Ctrl Shift Y");
-        click(keys.editor,188,162);
+        press(285,106);
         check(keys.capture==0,"click capture");
         chord('Y');
         check(keys.current==VK_F9&&keys.bad,"conflict protects F9");
         snapshot(keys.surface,"conflict.raw");
         UnregisterHotKey(parent,99);
-        click(keys.editor,188,162);
+        press(285,106);
         chord('W');
         WORD k=MAKEWORD('W',MOD_CONTROL|MOD_SHIFT);
         check(keys.current==k&&keys.label()==L"Ctrl + Shift + W","capture Ctrl Shift W");
         snapshot(keys.surface,"saved.raw");
-        click(keys.editor,188,273);
+        press(340,461);
         check(keys.testing&&keys.dispatch(k,MAKELPARAM(HIBYTE(k),LOBYTE(k)))==0&&keys.hit==1,"test without mic");
-        click(keys.editor,334,42);pump(100);check(!keys.editing(),"close button");keys.stop();
+        press(360,42);pump(100);check(!keys.editing(),"close button");keys.stop();
         Hotkeys restored;
         check(restored.start(parent)&&restored.current==k,"ini reload");
         restored.stop();DeleteFileW(Hotkeys::settingsFile().c_str());
