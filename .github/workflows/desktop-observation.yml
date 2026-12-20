@@ -11,7 +11,7 @@ permissions:
   actions: read
 jobs:
   observe:
-    runs-on: windows-2022
+    runs-on: ${{ startsWith(inputs.tag, 'winget-') && 'windows-2025' || 'windows-2022' }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +34,10 @@ jobs:
         run: |
           $null=New-Item -ItemType Directory -Force observations
           try {
+            if ($env:OBS_ID -like 'winget-*') {
+              & ./tests/native/winget.ps1 -FromWinGet:($env:OBS_ID -like 'winget-live-*')
+              exit 0
+            }
             $archive='portable/ImeSolo-1.6.1-Full-Portable.zip'
             if((Get-FileHash $archive).Hash -ne 'd4dd44f5aaaa0e57c5efb9e826427a5bc8ce05ffd64a88eaeb37e74d840cb3f1'){throw 'Unexpected archive'}
             Expand-Archive $archive .\pack

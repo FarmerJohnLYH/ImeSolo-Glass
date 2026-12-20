@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
+
+PackageIdentifier: FarmerJohnLYH.ImeSolo
+PackageVersion: 1.7.0
+PackageLocale: zh-CN
+Publisher: FarmerJohnLYH
+PackageName: ImeSolo
+License: 专有软件
+ShortDescription: 配合讯飞输入法 3.0.1756 使用的 Windows 离线中文听写工具。
+Description: |-
+  将听写内容实时写入当前编辑器，支持自定义全局快捷键、听写浮窗与可选的本地 AI 润色。
+  听写需要另行安装讯飞输入法 3.0.1756。本包不含讯飞程序和模型。
+Tags:
+- 中文
+- 听写
+- 语音输入
+InstallationNotes: 请先安装讯飞输入法 3.0.1756。运行 imesolo，按 F9 开始或结束听写。更新或卸载前请从托盘退出程序。
+ManifestType: locale
+ManifestVersion: 1.28.0
