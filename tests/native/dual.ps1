@@ -115,14 +115,22 @@ public static class ImeVirtualDisplay {
     }
 }
 '@
-    # Keep the package's single virtual monitor configuration in its normal location.
+    # Request two virtual outputs if Hyper-V cannot provide a compatible second output.
     if(!(Test-Path 'C:\VirtualDisplayDriver')){
         $null=New-Item -ItemType Directory 'C:\VirtualDisplayDriver'
-        Copy-Item "$pkg\files\vdd_settings.xml" 'C:\VirtualDisplayDriver\vdd_settings.xml'
+        $settings=[xml](Get-Content -Raw "$pkg\files\vdd_settings.xml")
+        $settings.SelectSingleNode('/vdd_settings/monitors/count').InnerText='2'
+        $settings.Save('C:\VirtualDisplayDriver\vdd_settings.xml')
     }
     [ImeVirtualDisplay]::Add()
     pnputil.exe /scan-devices
     Start-Sleep -Seconds 6
+    $virtual=@(Get-PnpDevice -Class Display -PresentOnly | Where-Object { $_.FriendlyName -eq 'Virtual Display Driver' -and $_.InstanceId -match '^ROOT\\DISPLAY\\[0-9]+$' })
+    if($virtual.Count -eq 1 -and [ImeVirtualDisplay]::GetSystemMetrics(80) -lt 2){
+        pnputil.exe /restart-device $virtual[0].InstanceId
+        $diag.virtualRefresh=$LASTEXITCODE
+        Start-Sleep -Seconds 10
+    }
     $diag.devices=@(Get-PnpDevice -Class Display -PresentOnly |Select-Object FriendlyName,Status,Problem)
     if($diag.devices.Count -ge 2){
         $diag.stage='extend'
