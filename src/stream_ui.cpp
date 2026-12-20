@@ -16,7 +16,7 @@
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi, stockVoice };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi, stockVoice, toggleOriginal };
 
 class App {
     update::Manager updates;
@@ -96,6 +96,32 @@ class App {
             SWP_HIDEWINDOW|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE);
     }
     void notify(const std::wstring& s) { hud.show(L"ImeSolo", L"", s, 4200); }
+    // Preserve 1.6.0's right-click behaviour on first use and upgrade.
+    bool originalSettings() const {
+        const auto& ini=keys.settingsPath();
+        return ini.empty()||GetPrivateProfileIntW(L"Interface",L"RightClickOriginal",1,ini.c_str())!=0;
+    }
+    void toggleSettings(){
+        const auto& ini=keys.settingsPath();
+        bool next=!originalSettings();
+        if(ini.empty()||!WritePrivateProfileStringW(L"Interface",L"RightClickOriginal",
+                next?L"1":L"0",ini.c_str())||originalSettings()!=next)
+            notify(L"无法保存右键设置，请检查目录权限");
+        else notify(next?L"右击圆钮打开讯飞原版设置":L"右击圆钮打开增强设置");
+    }
+    const wchar_t* launchSettings(const wchar_t* arg){
+        auto dir=ifly::folder(),file=dir+L"iFlyIMEConfig.exe";
+        if(dir.empty())return L"未找到讯飞输入法";
+        try{esr::verify(file.c_str(),"e8254b734036e6573f0d23a29efb38e887251adf0f3ecb6b4a9d23540b28fbfc");}
+        catch(...){return L"请检查讯飞输入法版本，当前适配 3.0.1756";}
+        auto cmd=L"\""+file+L"\" "+arg;
+        STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
+        if(!CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi))
+            return L"无法打开讯飞设置";
+        orb.openingSettings();
+        CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+        return nullptr;
+    }
     void menu() {
         auto m = CreatePopupMenu();
         auto flags = recording ? MF_GRAYED : MF_ENABLED;
@@ -106,13 +132,18 @@ class App {
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
         if(!ai.output.empty())AppendMenuW(m,MF_ENABLED,copyAi,L"复制润色结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        if(!ifly::folder().empty())AppendMenuW(m,flags,stockVoice,L"讯飞原版语音输入");
+        bool installed=!ifly::folder().empty();
+        AppendMenuW(m,flags,shortcuts,L"增强设置 · 快捷键与测试…");
+        AppendMenuW(m,installed?flags:MF_GRAYED,ifly::correct,L"讯飞原版设置…");
+        AppendMenuW(m,(installed?flags:MF_GRAYED)|(installed&&originalSettings()?MF_CHECKED:0),
+                    toggleOriginal,L"右击圆钮直接打开原版设置");
+        AppendMenuW(m,MF_SEPARATOR,0,nullptr);
+        if(installed)AppendMenuW(m,flags,stockVoice,L"讯飞原版语音输入");
         ifly::add(m,flags);
         std::wstring aiLabel=L"AI 润色";
         if(!aiStatus.empty())aiLabel+=L" · "+aiStatus;
         else if(!ai.enabled&&!polish::installed())aiLabel+=L"（首次下载 625 MB）";
         AppendMenuW(m,flags|(ai.enabled?MF_CHECKED:0)|(ai.job&&ai.job->setup?MF_GRAYED:0),aiToggle,aiLabel.c_str());
-        AppendMenuW(m, flags, shortcuts, L"快捷键设置与测试…");
         AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
                     updates.ready?L"已更新，重启生效":updates.busy?L"正在检查更新…":L"检查更新");
         AppendMenuW(m, 0, exitApp, L"退出 ImeSolo");
@@ -127,20 +158,21 @@ class App {
         if (id) command(id);
     }
     void command(int id) {
+        if(id==toggleOriginal){
+            if(!recording)toggleSettings();
+            return;
+        }
         if(id==stockVoice){
             if(!recording&&!orb.stockVoice())notify(L"请先切换到讯飞输入法");
             return;
         }
         if(auto arg=ifly::args(id)){
-            auto dir=ifly::folder(),file=dir+L"iFlyIMEConfig.exe";
-            if(dir.empty())return;
-            try{esr::verify(file.c_str(),"e8254b734036e6573f0d23a29efb38e887251adf0f3ecb6b4a9d23540b28fbfc");}
-            catch(...){notify(L"请检查讯飞输入法版本，当前适配 3.0.1756");return;}
-            auto cmd=L"\""+file+L"\" "+arg;
-            STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
-            if(CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){
-                CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
-            }else notify(L"无法打开讯飞设置");
+            if(recording)return;
+            if(auto error=launchSettings(arg)){
+                // A temporary launch failure must not overwrite the saved route.
+                if(id==ifly::correct)command(shortcuts);
+                notify(error);
+            }
             return;
         }
         if(id==copyAi){
@@ -235,7 +267,7 @@ class App {
         }
         switch (msg) {
         case StatusOrb::openSettings:
-            if(!recording)command(ifly::correct);
+            if(!recording)command(originalSettings()?int(ifly::correct):shortcuts);
             return 0;
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:

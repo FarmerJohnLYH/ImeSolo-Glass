@@ -243,8 +243,14 @@ try {
         $state.stage='download'
         $url='https://ime-res-download.xfinfr.com/100IME/20261201/db49c6f9f7d7fcbb27ee44f4abc58113/iFlyIME_Setup_3.0.1756.exe'
         $exe=Join-Path $work 'iFlyIME_Setup_3.0.1756.exe'
-        & curl.exe -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' --connect-timeout 25 --max-time 110 -o $exe $url
-        if($LASTEXITCODE){throw "Official download failed ($LASTEXITCODE)"}
+        $cacheDir=Join-Path $pwd 'vendor-cache'
+        $cache=Join-Path $cacheDir 'iFlyIME_Setup_3.0.1756.exe'
+        if((Test-Path -LiteralPath $cache) -and (Get-FileHash $cache).Hash -eq '9ad30c26291b6b3fe2f1dbbf92af989378c5571fafd252ce5beff27e47f12038'){
+            Copy-Item -LiteralPath $cache -Destination $exe
+        }else{
+            & curl.exe -fsSL --retry 3 --retry-all-errors --proto '=https' --proto-redir '=https' --connect-timeout 12 --max-time 130 -o $exe $url
+            if($LASTEXITCODE){throw "Official download failed ($LASTEXITCODE)"}
+        }
         $state.sha256=(Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash
         if($state.sha256 -ne '9ad30c26291b6b3fe2f1dbbf92af989378c5571fafd252ce5beff27e47f12038'){throw 'Unexpected installer hash'}
         $auth=Get-AuthenticodeSignature -LiteralPath $exe
@@ -252,6 +258,10 @@ try {
         $state.signature=$auth.Status.ToString()
         Write-Host "VENDOR installer $($state.sha256) $($state.signature) $($state.signer)"
         if($auth.Status -ne 'Valid'){throw 'Vendor Authenticode signature invalid'}
+        if(!(Test-Path -LiteralPath $cache)){
+            $null=New-Item -ItemType Directory -Force -Path $cacheDir
+            Copy-Item -LiteralPath $exe -Destination $cache
+        }
         $state.stage='installer'
         $launch=@{FilePath=$exe;WorkingDirectory=$work;PassThru=$true}
         if(!$InteractiveInstaller){$launch.ArgumentList='/S'}

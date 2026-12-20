@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts')]
+    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -8,6 +8,8 @@ if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Isolated hosted desktop r
 $null=New-Item -ItemType Directory -Force -Path observations
 
 if(!(Test-Path 'pack/ImeSolo/ImeSolo.exe')){throw 'Stage portable in pack/ImeSolo first'}
+if($Suite -eq 'route'){ & "$PSScriptRoot/route-standalone.ps1" }
+if($Suite -eq 'lex'){ & "$PSScriptRoot/lex.ps1"; return }
 if($Suite -eq 'legacy'){
     $aiJob=Start-Job -FilePath "$PSScriptRoot/polish.ps1" -WorkingDirectory $pwd
 } else {
@@ -51,6 +53,7 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:CHECK_ORB='1'
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
+    if($Suite -in 'route','cloud','ssh','display'){$env:USE_VENDOR='1'}
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60
     $vendorState=Get-Content -Raw ./observations/vendor.json | ConvertFrom-Json
     if($vendorState.stage -ne 'pass' -or !$vendorState.registered -or !$vendorState.typed){
@@ -60,6 +63,10 @@ if($env:CHECK_INSTALLED -eq '1'){
 }
 
 switch($Suite){
+    'route'     { & "$PSScriptRoot/route.ps1"; return }
+    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase control -IsolatedDesktop; return }
+    'ssh'       { & "$PSScriptRoot/ssh.ps1"; return }
+    'display'   { & "$PSScriptRoot/display.ps1"; return }
     'web'       { & "$PSScriptRoot/web-run.ps1"; return }
     'firefox'   { & "$PSScriptRoot/web-run.ps1" -FirefoxOnly; return }
     'shortcuts' { & "$PSScriptRoot/shortcuts.ps1"; return }

@@ -8,3 +8,6 @@ runtime/
 *.bin
 skin/glass/
 !skin/glass.zip
+
+vendor-cache/
+observations/
