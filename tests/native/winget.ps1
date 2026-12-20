@@ -94,9 +94,21 @@ try{
     if($r.decodeExit -ne 0 -or $r.text -cne '立法机关采纳了第二种意见。'){throw 'Chinese audio did not match'}
     if($FromWinGet){
         $r.stage='uninstall';Save
-        & winget.exe uninstall --id FarmerJohnLYH.ImeSolo -e --disable-interactivity --source winget *> "$root/observations/uninstall.txt"
+        # A package installed from a local manifest has no community source ID yet.
+        $r.folder=Split-Path (Split-Path $app) -Leaf
+        $r.unregister='name'
+        & winget.exe uninstall --name ImeSolo --exact --disable-interactivity --source winget *> "$root/observations/uninstall.txt"
+        if($LASTEXITCODE -and (Test-Path -LiteralPath $app)){
+            $r.unregister='product-code'
+            & winget.exe uninstall --product-code $r.folder --disable-interactivity --source winget *>> "$root/observations/uninstall.txt"
+        }
+        if($LASTEXITCODE -and (Test-Path -LiteralPath $app)){
+            $r.unregister='manifest'
+            & winget.exe uninstall --manifest $manifest --disable-interactivity *>> "$root/observations/uninstall.txt"
+        }
         $r.uninstallExit=$LASTEXITCODE
-        if($r.uninstallExit -or (Test-Path -LiteralPath $app)){throw 'Uninstall failed'}
+        $r.linkRemoved=!(Test-Path "$env:LOCALAPPDATA/Microsoft/WinGet/Links/imesolo.exe")
+        if($r.uninstallExit -or (Test-Path -LiteralPath $app) -or !$r.linkRemoved){throw 'Uninstall failed'}
     }
     if(!$wm -or $r.validateExit -ne 0){throw 'Manifest validation failed'}
     $r.pass=$true;$r.stage='complete'
