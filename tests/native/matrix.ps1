@@ -64,7 +64,7 @@ if($env:CHECK_INSTALLED -eq '1'){
 
 switch($Suite){
     'route'     { & "$PSScriptRoot/route.ps1"; return }
-    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase control -IsolatedDesktop; return }
+    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase control -IsolatedDesktop -InFlight; return }
     'ssh'       { & "$PSScriptRoot/ssh.ps1"; return }
     'display'   { & "$PSScriptRoot/display.ps1"; return }
     'web'       { & "$PSScriptRoot/web-run.ps1"; return }

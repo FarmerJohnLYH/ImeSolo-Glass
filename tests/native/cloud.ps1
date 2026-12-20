@@ -5,9 +5,11 @@ param(
     [Parameter(Mandatory)][switch]$IsolatedDesktop,
     [string]$HomeDir="${env:ProgramFiles(x86)}\iFlytek\iFlyIME\3.0.1756",
     [string]$Wav='speech.wav',
+    [switch]$InFlight,
     [string]$ReportDir='observations'
 )
 $ErrorActionPreference='Stop'
+if($InFlight -and $Phase -ne 'control'){throw 'In-flight probe requires isolated controls'}
 if(!$IsolatedDesktop -or !$IsWindows -or ![Environment]::UserInteractive -or ![Environment]::Is64BitProcess){
     throw 'Use 64-bit PowerShell 7 in a new interactive Windows test VM'
 }
@@ -38,12 +40,19 @@ function Voice-Settings([bool]$Restore,[switch]$ReadOnly) {
     function Wait-Settings([string]$Part){
         for($i=0;$i -lt 12;$i++){
             if([VendorProbe]::ForegroundPid() -eq $w.pid){return}
+            if($Restore -and $i -in 1,6){[CloudProbe]::RestoreSettings($w.hwnd,$w.pid)}
             if($i -in 3,8 -and [CloudProbe]::Owned($w.pid,$w.x+305,$w.y+24)){
                 [VendorProbe]::Click(($w.x+305),($w.y+24),$false)
             }
             Start-Sleep -Milliseconds 120
         }
-        throw "Not foreground at $Part"
+        $pnow=[VendorProbe]::ForegroundPid()
+        $current=(Get-Process -Id $pnow -ErrorAction Ignore).ProcessName
+        if($Restore -and $Part -like 'click-85-*' -and [CloudProbe]::Owned($w.pid,$w.x+85,$w.y+431)){
+            [VendorProbe]::Click(($w.x+85),($w.y+431),$false)
+            if([VendorProbe]::ForegroundPid() -eq $w.pid){return}
+        }
+        throw "Not foreground at $Part ($current)"
     }
     function Click-Setting([int]$X,[int]$Y){
         Wait-Settings "click-$X-$Y"

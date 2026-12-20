@@ -46,7 +46,14 @@ jobs:
             }
             if ($what -eq 'selfcheck'){ & ./tests/native/selfcheck.ps1 }
             else { & ./tests/native/matrix.ps1 -Suite $what }
-          }catch {Write-Warning "Observation: $($_.Exception.Message) $($_.ScriptStackTrace)"}
+          }catch {
+            $null=New-Item -Type Directory -Force observations
+            [ordered]@{collected=$false;error=$_.Exception.Message;line=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json|Set-Content observations/collection-error.json
+            Write-Warning "Observation failed. $($_.Exception.Message)"
+          }
+          # The workflow only transports observations. Failures remain explicit in the
+          # archive and are reported by the separate verifier, not by email.
+          exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
