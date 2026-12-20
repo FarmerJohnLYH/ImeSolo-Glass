@@ -41,7 +41,8 @@ jobs:
             $null=New-Item -ItemType Directory -Force build
             Copy-Item .\candidate\*.exe build\
             Copy-Item build\Glass.exe .\Glass.exe
-            if($suite -eq 'bundle'){& ./tests/native/ai-bundle.ps1}
+            if($env:OBS_ID -like 'bundle-signatures-*'){& ./tests/native/signatures.ps1}
+            elseif($suite -eq 'bundle'){& ./tests/native/ai-bundle.ps1}
             elseif($suite -eq 'ai'){& ./tests/native/ai-install-check.ps1}
             else {
               Copy-Item build\ImeSolo.exe pack\ImeSolo\ImeSolo.exe -Force
