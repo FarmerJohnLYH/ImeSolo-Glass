@@ -1,5 +1,5 @@
 name: Desktop observations
-run-name: Native IME ${{ inputs.tag }}
+run-name: Settings B and offline AI ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
@@ -12,52 +12,30 @@ permissions:
 jobs:
   observe:
     runs-on: windows-2022
-    timeout-minutes: 16
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        if: ${{ !startsWith(inputs.tag, 'cloud-') && !startsWith(inputs.tag, 'lex-') }}
+      - uses: actions/cache@v4
         with:
-          name: switch-portable
-          path: build
-          github-token: ${{ github.token }}
-          run-id: 50577838107
-      - name: Reuse a verified copy of the official installer in this testing branch
-        if: ${{ !startsWith(inputs.tag, 'selfcheck-') }}
-        uses: actions/cache@v4
-        with:
-          path: vendor-cache
-          key: ifly-3.0.1756-9ad30c26291b6b3f
+          path: asset-cache
+          key: ai-polish-v8b-b9000-f02d9c62
       - shell: pwsh
-        env:
-          CASE_NAME: ${{ inputs.tag }}
         run: |
+          $null=New-Item -ItemType Directory -Force observations
           try {
-            $what=($env:CASE_NAME -split '-')[0]
-            $archive='portable/ImeSolo-1.6.0-Full-Portable.zip'
-            if((Get-FileHash $archive).Hash -ne 'fb46b7b94c8cf198f88d2f49907aa56b030688b88e420025d5ed6513709e06a6'){throw 'Unexpected archive'}
+            $archive='portable/ImeSolo-1.6.1-Full-Portable.zip'
+            if((Get-FileHash $archive).Hash -ne 'd4dd44f5aaaa0e57c5efb9e826427a5bc8ce05ffd64a88eaeb37e74d840cb3f1'){throw 'Unexpected archive'}
             Expand-Archive $archive .\pack
-            Copy-Item .\pack\ImeSolo\Glass.exe .\Glass.exe
-            if ($what -notin 'cloud','lex'){
-              Copy-Item build/ImeSolo.exe pack/ImeSolo/ImeSolo.exe -Force
-              Copy-Item build/Glass.exe .\Glass.exe -Force
-            }
-            if ($what -eq 'selfcheck'){ & ./tests/native/selfcheck.ps1 }
-            else { & ./tests/native/matrix.ps1 -Suite $what }
+            & ./tests/native/ai-baseline.ps1
           }catch {
-            $null=New-Item -Type Directory -Force observations
             [ordered]@{collected=$false;error=$_.Exception.Message;line=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json|Set-Content observations/collection-error.json
-            Write-Warning "Observation failed. $($_.Exception.Message)"
           }
-          # The workflow only transports observations. Failures remain explicit in the
-          # archive and are reported by the separate verifier, not by email.
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: desktop-observations
+          name: observed
           path: observations/
-          if-no-files-found: warn
-          retention-days: 3
+          retention-days: 2
