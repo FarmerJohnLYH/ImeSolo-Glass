@@ -105,9 +105,20 @@ public sealed class CloudProbe {
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int cx,int cy,uint flags);
+    public static void MinimizeFixture(string id,int pid){
+        var handle=new IntPtr(Convert.ToInt64(id,16));
+        if(Owner(handle)==pid && IsWindowVisible(handle))ShowWindowAsync(handle,6);
+    }
+    public static void RaiseForSetup(IntPtr handle,int pid){
+        if(handle==IntPtr.Zero || Owner(handle)!=pid || !IsWindowVisible(handle))return;
+        SetWindowPos(handle,IntPtr.Zero,0,0,0,0,0x0043);
+        SetForegroundWindow(handle);
+    }
     public static void RestoreSettings(string id,int pid){
         var handle=new IntPtr(Convert.ToInt64(id,16));
-        if(Owner(handle)==pid && IsWindowVisible(handle))SetForegroundWindow(handle);
+        RaiseForSetup(handle,pid);
     }
     public static bool Owned(int pid,int x,int y){
         return Owner(GetAncestor(WindowFromPoint(((long)y<<32)|(uint)x),2))==pid;

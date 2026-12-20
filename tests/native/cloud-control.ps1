@@ -13,6 +13,16 @@ if($state.stage -ne 'pass' -or !$state.setupPid -or !$state.registered -or !$sta
    $state.signature -ne 'Valid' -or $state.sha256 -ne '9ad30c26291b6b3fe2f1dbbf92af989378c5571fafd252ce5beff27e47f12038'){
     throw 'Need exact newly installed signed vendor'
 }
+# The maximized Pinyin fixture from vendor.ps1 can cover every subsequent
+# window once Windows' foreground timeout expires. Minimize only this known
+# synthetic document before opening any client or measuring focus.
+$fixture=@($state.frames | Where-Object label -eq 'committed' |
+    ForEach-Object {$_.windows} | Where-Object {$_.process -eq 'notepad' -and $_.cls -eq 'Notepad' -and $_.visible})
+if($fixture.Count -ne 1 -or (Get-Process -Id $fixture[0].pid).Path -ne "$env:windir\System32\notepad.exe"){
+    throw 'Cannot identify the temporary Pinyin editor'
+}
+[CloudProbe]::MinimizeFixture($fixture[0].hwnd,$fixture[0].pid)
+Start-Sleep -Milliseconds 480
 $report.signatures=@{}
 foreach($file in $expected.Keys){
     $sig=Get-AuthenticodeSignature -LiteralPath (Join-Path $HomeDir $file)
@@ -48,9 +58,18 @@ function Trial([string]$Kind) {
         $doc=Start-Process "$env:windir\System32\notepad.exe" -WindowStyle Maximized -PassThru
         Start-Sleep -Milliseconds 1900
         $doc.Refresh()
-        if([VendorProbe]::ForegroundPid() -ne $doc.Id -and [CloudProbe]::Owned($doc.Id,100,165)){
-            [VendorProbe]::Click(100,165,$false)
+        $item.docPid=$doc.Id
+        for($i=0;$i -lt 3;$i++){
+            $doc.Refresh()
+            [CloudProbe]::RaiseForSetup($doc.MainWindowHandle,$doc.Id)
+            Start-Sleep -Milliseconds 180
+            if([CloudProbe]::Owned($doc.Id,100,165)){
+                [VendorProbe]::Click(100,165,$false)
+                if([VendorProbe]::ForegroundPid() -eq $doc.Id){break}
+            }
         }
+        # No further targeting, focus changes or retries after this point.
+        $item.focusPidBefore=[VendorProbe]::ForegroundPid()
         $p.Attach($doc.MainWindowHandle,$doc.Id)
         if($Kind -eq 'in-flight'){
             $p.SetControl([Action]{
