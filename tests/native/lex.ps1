@@ -102,7 +102,7 @@ function Shot($w,[string]$label){
     }finally{$bmp.Dispose()}
     Save-Lex
 }
-function Type-Code([string]$stage,[string]$code,[string]$expect) {
+function Type-Code([string]$stage,[string]$code,[string]$expect,[ValidateSet(32,50)][int]$select=32) {
     $n=[VendorProbe]::Windows()|Where-Object { $_.pid -eq $note.Id -and $_.visible -and $_.cls -eq 'Notepad'}|Select-Object -First 1
     if(!$n -or (Get-Process -Id $n.pid).Path -ne "$env:windir\System32\notepad.exe"){throw 'Missing temporary editor'}
     if([VendorProbe]::ForegroundPid() -ne $n.pid){[VendorProbe]::Click(($n.x+82),($n.y+180),$false)}
@@ -112,12 +112,12 @@ function Type-Code([string]$stage,[string]$code,[string]$expect) {
     if([VendorProbe]::ReadNote($n.pid) -ne ''){throw 'Test line did not clear'}
     foreach($k in $code.ToUpperInvariant().ToCharArray()){[VendorProbe]::Key($n.pid,[byte]$k)}
     Shot $n "$stage-$code-candidates"
-    [VendorProbe]::Key($n.pid,32)
+    [VendorProbe]::Key($n.pid,[byte]$select)
     Start-Sleep -Milliseconds 300
     $text=[VendorProbe]::ReadNote($n.pid)
     if($text -eq '(edit timeout)'){throw "Edit timed out $stage $code"}
     Shot $n "$stage-$code-commit"
-    $record.input+=@([ordered]@{stage=$stage;code=$code;expected=$expect;actual=$text;match=($text -ceq $expect)})
+    $record.input+=@([ordered]@{stage=$stage;code=$code;key=$select;expected=$expect;actual=$text;match=($text -ceq $expect)})
     Write-Host "LEX $stage $code result=$text"
     Save-Lex
     [VendorProbe]::Key($n.pid,27)
@@ -220,6 +220,9 @@ function Computer {
     Shot $w 'post-controlled'
     Stop-Panels
     foreach($term in $terms.Keys){$null=Type-Code 'installed' $term $terms[$term]}
+    # The downloaded lexicon may contribute a second candidate without
+    # changing the first. Select with the number row, never the clipboard.
+    foreach($term in 'banjiaqi','zhenzhongji'){$null=Type-Code 'second' $term $terms[$term] 50}
 }
 function Test-Shortcut($dlg){
     $bmp=Read-Pixels $dlg
