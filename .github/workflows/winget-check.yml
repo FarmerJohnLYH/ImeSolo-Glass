@@ -1,0 +1,83 @@
+name: ImeSolo 1.7.0 WinGet candidate check
+'on':
+  push:
+    branches:
+    - review/winget-1.7.0-512084
+    paths:
+    - .github/workflows/winget-check.yml
+permissions:
+  contents: read
+jobs:
+  local-manifest:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+    - name: Validate, install, compare every file and uninstall
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $ProgressPreference = "SilentlyContinue"
+        $PSNativeCommandUseErrorActionPreference = $false
+        Write-Host "Candidate 34531a176e4bfd327e858db8d2370f22fe24dd8a / $(Get-CimInstance Win32_OperatingSystem | Select-Object -ExpandProperty Caption)"
+        $dir = Join-Path $env:RUNNER_TEMP "manifests"
+        New-Item $dir -ItemType Directory -Force | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $dir 'FarmerJohnLYH.ImeSolo.installer.yaml'),[Convert]::FromBase64String('IyB5YW1sLWxhbmd1YWdlLXNlcnZlcjogJHNjaGVtYT1odHRwczovL2FrYS5tcy93aW5nZXQtbWFuaWZlc3QuaW5zdGFsbGVyLjEuMjguMC5zY2hlbWEuanNvbgoKUGFja2FnZUlkZW50aWZpZXI6IEZhcm1lckpvaG5MWUguSW1lU29sbwpQYWNrYWdlVmVyc2lvbjogMS43LjAKSW5zdGFsbGVyVHlwZTogemlwCk5lc3RlZEluc3RhbGxlclR5cGU6IHBvcnRhYmxlCk5lc3RlZEluc3RhbGxlckZpbGVzOgotIFJlbGF0aXZlRmlsZVBhdGg6IEltZVNvbG9cSW1lU29sby5leGUKICBQb3J0YWJsZUNvbW1hbmRBbGlhczogaW1lc29sbwpJbnN0YWxsZXJzOgotIEFyY2hpdGVjdHVyZTogeDg2CiAgSW5zdGFsbGVyVXJsOiBodHRwczovL2dpdGh1Yi5jb20vRmFybWVySm9obkxZSC9JbWVTb2xvLUdsYXNzL3JlbGVhc2VzL2Rvd25sb2FkL3YxLjcuMC9JbWVTb2xvLTEuNy4wLVBvcnRhYmxlLnppcAogIEluc3RhbGxlclNoYTI1NjogQTJGOUM4NjJDNUVGQ0Q5QjU5Nzg3RkZBQTNEMTI5NEM3MERFQTg1QTcyN0I5MTNGQkMwMERCMENBRDRENUVGRgpNYW5pZmVzdFR5cGU6IGluc3RhbGxlcgpNYW5pZmVzdFZlcnNpb246IDEuMjguMAo='))
+        [IO.File]::WriteAllBytes((Join-Path $dir 'FarmerJohnLYH.ImeSolo.locale.en-US.yaml'),[Convert]::FromBase64String('IyB5YW1sLWxhbmd1YWdlLXNlcnZlcjogJHNjaGVtYT1odHRwczovL2FrYS5tcy93aW5nZXQtbWFuaWZlc3QubG9jYWxlLjEuMjguMC5zY2hlbWEuanNvbgoKUGFja2FnZUlkZW50aWZpZXI6IEZhcm1lckpvaG5MWUguSW1lU29sbwpQYWNrYWdlVmVyc2lvbjogMS43LjAKUGFja2FnZUxvY2FsZTogZW4tVVMKUHVibGlzaGVyOiBGYXJtZXJKb2huTFlIClB1Ymxpc2hlclVybDogaHR0cHM6Ly9naXRodWIuY29tL0Zhcm1lckpvaG5MWUgKUHVibGlzaGVyU3VwcG9ydFVybDogaHR0cHM6Ly9naXRodWIuY29tL0Zhcm1lckpvaG5MWUgvSW1lU29sby1HbGFzcy9pc3N1ZXMKUHJpdmFjeVVybDogaHR0cHM6Ly9naXRodWIuY29tL0Zhcm1lckpvaG5MWUgvSW1lU29sby1HbGFzcy9ibG9iL2Q5YWNkYTk5NzhhMGYwYzhjNGFiZmJhNDk1OWIzYjJmZGM4MTBkYTUvUFJJVkFDWS5tZApQYWNrYWdlTmFtZTogSW1lU29sbwpQYWNrYWdlVXJsOiBodHRwczovL2dpdGh1Yi5jb20vRmFybWVySm9obkxZSC9JbWVTb2xvLUdsYXNzCkxpY2Vuc2U6IFByb3ByaWV0YXJ5CkxpY2Vuc2VVcmw6IGh0dHBzOi8vZ2l0aHViLmNvbS9GYXJtZXJKb2huTFlIL0ltZVNvbG8tR2xhc3MvYmxvYi9kOWFjZGE5OTc4YTBmMGM4YzRhYmZiYTQ5NTliM2IyZmRjODEwZGE1L0JJTkFSWS1MSUNFTlNFLm1kClNob3J0RGVzY3JpcHRpb246IE9mZmxpbmUgZGljdGF0aW9uIGZvciBXaW5kb3dzIHdpdGggYSBnbG9iYWwgaG90a2V5LCBpbmNyZW1lbnRhbCB0ZXh0IGlucHV0IGFuZCBvcHRpb25hbCBsb2NhbCBBSSB0ZXh0IGNsZWFudXAuClJlbGVhc2VOb3Rlc1VybDogaHR0cHM6Ly9naXRodWIuY29tL0Zhcm1lckpvaG5MWUgvSW1lU29sby1HbGFzcy9yZWxlYXNlcy90YWcvdjEuNy4wCk1hbmlmZXN0VHlwZTogbG9jYWxlCk1hbmlmZXN0VmVyc2lvbjogMS4yOC4wCg=='))
+        [IO.File]::WriteAllBytes((Join-Path $dir 'FarmerJohnLYH.ImeSolo.locale.zh-CN.yaml'),[Convert]::FromBase64String('IyB5YW1sLWxhbmd1YWdlLXNlcnZlcjogJHNjaGVtYT1odHRwczovL2FrYS5tcy93aW5nZXQtbWFuaWZlc3QuZGVmYXVsdExvY2FsZS4xLjI4LjAuc2NoZW1hLmpzb24KClBhY2thZ2VJZGVudGlmaWVyOiBGYXJtZXJKb2huTFlILkltZVNvbG8KUGFja2FnZVZlcnNpb246IDEuNy4wClBhY2thZ2VMb2NhbGU6IHpoLUNOClB1Ymxpc2hlcjogRmFybWVySm9obkxZSApQdWJsaXNoZXJVcmw6IGh0dHBzOi8vZ2l0aHViLmNvbS9GYXJtZXJKb2huTFlIClB1Ymxpc2hlclN1cHBvcnRVcmw6IGh0dHBzOi8vZ2l0aHViLmNvbS9GYXJtZXJKb2huTFlIL0ltZVNvbG8tR2xhc3MvaXNzdWVzClByaXZhY3lVcmw6IGh0dHBzOi8vZ2l0aHViLmNvbS9GYXJtZXJKb2huTFlIL0ltZVNvbG8tR2xhc3MvYmxvYi9kOWFjZGE5OTc4YTBmMGM4YzRhYmZiYTQ5NTliM2IyZmRjODEwZGE1L1BSSVZBQ1kubWQKUGFja2FnZU5hbWU6IEltZVNvbG8KUGFja2FnZVVybDogaHR0cHM6Ly9naXRodWIuY29tL0Zhcm1lckpvaG5MWUgvSW1lU29sby1HbGFzcwpMaWNlbnNlOiBQcm9wcmlldGFyeQpMaWNlbnNlVXJsOiBodHRwczovL2dpdGh1Yi5jb20vRmFybWVySm9obkxZSC9JbWVTb2xvLUdsYXNzL2Jsb2IvZDlhY2RhOTk3OGEwZjBjOGM0YWJmYmE0OTU5YjNiMmZkYzgxMGRhNS9CSU5BUlktTElDRU5TRS5tZApTaG9ydERlc2NyaXB0aW9uOiBXaW5kb3dzIOemu+e6v+ivremfs+WQrOWGmeW3peWFt++8jOaUr+aMgeWFqOWxgOW/q+aNt+mUruOAgeWIhuautei+k+WFpeWSjOWPr+mAieeahOacrOWcsCBBSSDmtqboibLjgIIKUmVsZWFzZU5vdGVzVXJsOiBodHRwczovL2dpdGh1Yi5jb20vRmFybWVySm9obkxZSC9JbWVTb2xvLUdsYXNzL3JlbGVhc2VzL3RhZy92MS43LjAKTWFuaWZlc3RUeXBlOiBkZWZhdWx0TG9jYWxlCk1hbmlmZXN0VmVyc2lvbjogMS4yOC4wCg=='))
+        [IO.File]::WriteAllBytes((Join-Path $dir 'FarmerJohnLYH.ImeSolo.yaml'),[Convert]::FromBase64String('IyB5YW1sLWxhbmd1YWdlLXNlcnZlcjogJHNjaGVtYT1odHRwczovL2FrYS5tcy93aW5nZXQtbWFuaWZlc3QudmVyc2lvbi4xLjI4LjAuc2NoZW1hLmpzb24KClBhY2thZ2VJZGVudGlmaWVyOiBGYXJtZXJKb2huTFlILkltZVNvbG8KUGFja2FnZVZlcnNpb246IDEuNy4wCkRlZmF1bHRMb2NhbGU6IHpoLUNOCk1hbmlmZXN0VHlwZTogdmVyc2lvbgpNYW5pZmVzdFZlcnNpb246IDEuMjguMAo='))
+        Get-FileHash "$dir\*.yaml" | ForEach-Object { Write-Host "$($_.Hash) $(Split-Path $_.Path -Leaf)" }
+        $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+        if (!(Get-Command winget.exe -ErrorAction SilentlyContinue) -or [version]((winget --version).TrimStart('v').Split('-')[0]) -lt [version]'1.28.0') {
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+          Import-Module Microsoft.WinGet.Client
+          Repair-WinGetPackageManager -Latest -Force
+        }
+        function Run-WinGet {
+          Write-Host "RUN winget $args"
+          & winget.exe @args
+          if ($LASTEXITCODE -ne 0) { throw "WinGet exit $LASTEXITCODE" }
+        }
+        Run-WinGet --version
+        Run-WinGet validate --manifest $dir
+        Run-WinGet settings --enable LocalManifestFiles
+        $id = "FarmerJohnLYH.ImeSolo"
+        $pkg = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages"
+        $alias = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\imesolo.exe"
+        Run-WinGet install --manifest $dir --scope user --disable-interactivity --accept-source-agreements --accept-package-agreements
+        Run-WinGet list --id $id --exact --accept-source-agreements --disable-interactivity
+        $root = @(Get-ChildItem $pkg -Directory -Filter "$id*")
+        if ($root.Count -ne 1) {throw 'No unique portable directory'}
+        $root = $root[0].FullName
+        $exe = @(Get-ChildItem $root -Recurse -File -Filter ImeSolo.exe)
+        if ($exe.Count -ne 1) {throw 'No unique ImeSolo.exe'}
+        $base = $exe[0].Directory.FullName
+        $hashes = @{
+          'Glass.exe' = '22c3017e5fa2239ca2a070cd75c3ef4db9dfa38c4a9ad2203a89046120e94dd9'
+          'ImeSolo.exe' = 'd14dcaf7ac2b8e68eb6ace197139e64f4e5d3a0c4641c63794ceab0cba1e282b'
+          'NOTICE' = '424a38355638a26840ab04e28f018ca5cfa4fdb7d5255cfe182cd8076d36d29b'
+          'README.md' = '51d369941328192b4bb608139bf28b141b3c5ec99d47365bf061c7786548f050'
+          'runtime/esr/EdgeEsr.dll' = '413aed5891e5e0aa57a1ffcb6e73e9ed1b1d94603d095442c650ebf58542c05d'
+          'runtime/esr/EdgeMlp.dll' = '71782e1a109a0f60a8eaaba5f8fd1179b92e6df1fef0dff16b2451365461e127'
+          'runtime/esr/pproc/newpunc_ch_en_with_vad.bin' = '456ccebb0578ad29b2f0b648c9b5bcf418f4d128e3198d902e0b83b660ff5f5a'
+          'runtime/esr/pproc/pproc.cfg' = '245211a617193524d9539f360414b222632bdd8417d19acc057a8440ed207b0b'
+          'runtime/esr/pproc/resource_2_0_12/num_not_change_list' = '6a131f369ff1df85b7b8327b18208aa3e34fcfa1bdcb669ccc5c34bf4b805956'
+          'runtime/esr/pproc/resource_2_0_12/number.gram' = 'ac9e5f589908626e87e6d738b76130c98d5533aed65ec16e1d8dbe4ace119a95'
+          'runtime/esr/pproc/resource_2_0_12/number_math_normal.dic' = '6384232720836519d752f7880d5b3f9cec45583064d02d7ee685b375ade1f19c'
+          'runtime/esr/pproc/resource_2_0_12/number_math_normal.gram' = '0482cd9d9866bf93def27d4066b73e79e3c86798cea17e19d15ec22eda9cf95d'
+          'runtime/esr/pproc/resource_2_0_12/replace_list' = 'd3e87fe2d9d1f95f910d8d339a75de7ad043a04ea67e8a44e5b027bddd56137d'
+          'runtime/esr/res/EVAD_MID_LSTM_NF_SRF_cat3_FBN40_qrwang2_ad8a_20190415_encrypt.bin' = '3dd08b7066334459fe07c6e3360f7ef52f8cea0b4c62225976e44768316f479e'
+          'runtime/esr/res/chneng_srf_lm_7348_zqjin_20201231.bin' = 'b0d1ccda4805cda618dbc16d6f59d8e21f057339e0d5cb7067442a6b9f8124e5'
+          'runtime/esr/res/chneng_srf_word_a6ef_zqjin_20201231.bin' = 'ca8e491a4a620f32100a58c8acfb19caa0f970e3909855fab203475dddcd5c49'
+          'runtime/esr/res/shurufa_ed_iter0_part8_online_fixpoint_res_8bit_word_embedding_8bit_addconv_14839_att_384.bin' = 'dfcda63c2b7adaeacf88c1d1bbfa22e689502ae2d46fd7e22a06c712714a343e'
+          'runtime/msvcp140.dll' = '4d275ac2dd18c9cf31480c8ec9f90694cd0e242b5315459ed00e4f779aa4eb76'
+          'runtime/vcruntime140.dll' = '0778c7e17016895bb6962a9774acc5568afa1a50ba309b7d9726c89dad70bdbf'
+        }
+        foreach ($entry in $hashes.GetEnumerator()) {
+          if ((Get-FileHash -LiteralPath (Join-Path $base $entry.Key)).Hash -ne $entry.Value) {throw "Mismatch $($entry.Key)"}
+        }
+        Write-Host "Installed files matched $($hashes.Count) of $($hashes.Count) SHA-256 values at $base"
+        if (!(Test-Path -LiteralPath $alias) -or (Get-FileHash -LiteralPath $alias).Hash -ne $hashes['ImeSolo.exe']) {throw 'Bad portable alias'}
+        Write-Host "Alias $alias matches"
+        Run-WinGet uninstall --id $id --exact --scope user --disable-interactivity
+        if ((Test-Path -LiteralPath $root) -or (Get-Item -LiteralPath $alias -Force -ErrorAction SilentlyContinue)) { throw 'Portable folder or alias remains' }
+        Write-Host "PASS clean uninstall: directory and alias removed"
