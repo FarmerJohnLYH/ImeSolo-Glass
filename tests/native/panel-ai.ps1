@@ -16,6 +16,7 @@ $ggSha='f02d9c62d249bad358d491ec0864509c7dfe5b370c216f18951282e80a3dfc43'
 $out="$pwd/observations"
 $state=[ordered]@{pass=$false;build=(Get-FileHash $exe).Hash;frames=@();stage='assets';launches=@()}
 $app=$null
+$desktop=$null
 function Save-State { $state|ConvertTo-Json -Depth 6|Set-Content "$out/panel-ai.json" -Encoding UTF8 }
 function Sample([string]$caseName) {
     $d=Join-Path $base $caseName
@@ -88,7 +89,9 @@ try {
     Save-State
     if((Get-FileHash "$assets/$zip").Hash -ne $rtSha -or (Get-FileHash "$assets/$gg").Hash -ne $ggSha){throw 'Unverified assets'}
     $null=New-Item -ItemType Directory $base
-    try {(New-Object -ComObject Shell.Application).MinimizeAll()} catch {}
+    # Provide the same blank foreground host as the other desktop scenarios.
+    $desktop=Start-Process notepad.exe -WindowStyle Maximized -PassThru
+    if (!$desktop.WaitForInputIdle(6500)) {throw 'Notepad failed to open'}
     Start-Sleep -Milliseconds 700
     $dir=Sample '正常安装'
     Copy-Item "$assets/$gg" $dir
@@ -132,5 +135,6 @@ try {
 } finally {
     Save-State
     if($app -and !$app.HasExited){$app.Kill($true);$null=$app.WaitForExit(4000)}
+    if($desktop -and !$desktop.HasExited){$null=$desktop.CloseMainWindow()}
     Remove-Item $base -Recurse -Force -ErrorAction SilentlyContinue
 }
