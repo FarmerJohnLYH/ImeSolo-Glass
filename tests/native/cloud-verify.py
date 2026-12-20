@@ -79,6 +79,14 @@ def control(folder, record):
             'setting was not persisted')
     check_page(folder, 'reopened', OFF)
     trials = record['trials']
+    # Startup never counts as a pass for document-focus testing. An interruption
+    # before playback and losses during playback have separate evidence.
+    if 'cold' in record:
+        for t in [record['cold'], *trials]:
+            p = t['probe']
+            if not t.get('complete') or p.get('startupFocusInterruptions'):
+                print(f"STARTUP {t['kind']} interruptions={p.get('startupFocusInterruptions', 'unknown')} "
+                      f"error={t.get('error', 'none')}")
     middle = 'in-flight' if record.get('inFlight') is True else 'blocked'
     require([t['kind'] for t in trials] == ['online', middle, 'restored-network'], 'unexpected phase order')
     for t in trials:

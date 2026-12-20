@@ -157,22 +157,37 @@ function Check-Computer($w,[int]$x,[int]$y){
 function Computer {
     $terms=[ordered]@{huanchongqu='缓冲区';erchashu='二叉树';xianchengchi='线程池';siyouhanshu='私有函数';gongxiangneicun='共享内存';bianyiyuanli='编译原理';zuiduanlujing='最短路径';duoxiancheng='多线程';diguixiajiang='递归下降';banjiaqi='半加器';sanliebiao='散列表';zhenzhongji='帧中继';duolufuyongqi='多路复用器';chongruchengxu='重入程序';zhilingliushuixian='指令流水线';huijiluxian='汇集路线'}
     foreach($term in $terms.Keys){$null=Type-Code 'base' $term $terms[$term]}
-    $w=Open-Panel 2
-    Act $w 778 528
-    $dlg=Find-Panel 736 606
-    # Wait for the category list to load before opening the combo box.
-    # Capture and recheck the popup if the list is refreshed asynchronously.
-    Start-Sleep -Seconds 4
+    # The category service can take much longer than opening the window.
+    # Only open the selector once the top border of its list and text load.
+    $w=Open-Panel 1
+    Set-Option $w 201 158 $true
+    Shot $w 'catalog-online'
     $menu=$null
     for($i=1;$i -le 3;$i++){
-        if(!$menu){Act $dlg 173 81}
+        $w=Open-Panel 2
+        Act $w 778 528
+        $dlg=Find-Panel 736 606
+        $ready=$false
+        for($wait=0;$wait -lt 32;$wait++){
+            Start-Sleep -Milliseconds 850
+            $bmp=Read-Pixels $dlg
+            try{
+                $ink=0
+                foreach($row in 70..91){foreach($col in 34..94){
+                    if($bmp.GetPixel($col,$row).G -lt 160){$ink++}
+                }}
+                $ready=$ink -gt 35 -and $bmp.GetPixel(180,67).G -lt 215
+            }finally{$bmp.Dispose()}
+            if($ready){break}
+        }
+        Shot $dlg "catalog-$i"
+        if(!$ready){continue}
+        Act $dlg 173 81
         Shot $dlg "menu-open-$i"
         $menu=Panels|Where-Object {$_.pid -eq $dlg.pid -and $_.width -eq 168 -and $_.height -eq 175}|Select-Object -First 1
         if($menu){break}
-        Start-Sleep -Milliseconds 1800
-        $menu=Panels|Where-Object {$_.pid -eq $dlg.pid -and $_.width -eq 168 -and $_.height -eq 175}|Select-Object -First 1
-        if($menu){break}
     }
+    if(!$ready){throw 'Category service list did not load after three attempts'}
     if(!$menu){throw 'Missing 168x175 category popup after retries'}
     Act $menu 59 44 -3
     Act $menu 59 44 -20
@@ -200,8 +215,21 @@ function Computer {
     Act $w 148 380 -24
     Shot $w 'category-reopened'
     $record.persisted=Check-Computer $w 211 243
+    $w=Open-Panel 1
+    Set-Option $w 201 158 $false
+    Shot $w 'post-controlled'
     Stop-Panels
     foreach($term in $terms.Keys){$null=Type-Code 'installed' $term $terms[$term]}
+}
+function Test-Shortcut($dlg){
+    $bmp=Read-Pixels $dlg
+    try{
+        $ink=0
+        foreach($row in 107..128){foreach($col in 27..110){
+            if($bmp.GetPixel($col,$row).G -lt 178){$ink++}
+        }}
+        return $ink -gt 30
+    }finally{$bmp.Dispose()}
 }
 function Personal {
     $code='qzlex'
@@ -213,31 +241,34 @@ function Personal {
     Act $w 776 106
     $dlg=Find-Panel 736 369
     Act $dlg 168 117
-    # The lowercase-only shortcut control filters Ctrl+V. Send physical VK
-    # pairs into this field. Use the clipboard only for the Chinese phrase.
+    # The initial keystrokes are pinyin composition on a live Chinese
+    # keyboard, not text in the shortcut field. Enter commits raw pinyin.
     foreach($key in $code.ToUpperInvariant().ToCharArray()){[VendorProbe]::Key($dlg.pid,[byte]$key)}
-    Start-Sleep -Milliseconds 240
+    Shot $w 'phrase-pinyin'
+    [VendorProbe]::Key($dlg.pid,13)
+    Start-Sleep -Milliseconds 360
     Act $dlg 167 225
     Set-Clipboard $phrase
     [Windows.Forms.SendKeys]::SendWait('^v')
     Shot $dlg 'phrase-entry'
-    # Uncommitted pinyin may still be active on some Windows profiles.
-    # Retry if the shortcut field is still blank.
-    $bmp=Read-Pixels $dlg
-    try{
-        $ink=0
-        foreach($row in 107..128){foreach($col in 27..110){
-            if($bmp.GetPixel($col,$row).G -lt 178){$ink++}
-        }}
-    }finally{$bmp.Dispose()}
-    if($ink -lt 12){
+    if(!(Test-Shortcut $dlg)){
+        # Retry with US keyboard only on the settings dialog, then restore TSF.
         Act $dlg 168 117
-        [Windows.Forms.SendKeys]::SendWait('^a{BACKSPACE}')
-        if(!(Panels|Where-Object hwnd -eq $dlg.hwnd)){throw 'Phrase editor closed during retry'}
-        [Windows.Forms.SendKeys]::SendWait($code)
-        Shot $dlg 'phrase-entry-retry'
+        try{
+            if(![VendorProbe]::SelectLayout('00000409',$dlg.pid)){throw 'Cannot switch input layout'}
+            Start-Sleep -Milliseconds 650
+            [Windows.Forms.SendKeys]::SendWait('^a{BACKSPACE}')
+            foreach($key in $code.ToUpperInvariant().ToCharArray()){[VendorProbe]::Key($dlg.pid,[byte]$key)}
+            Act $dlg 167 225
+            Shot $dlg 'phrase-entry-retry'
+        }finally{
+            $null=[VendorProbe]::Activate($tip.clsid,$tip.profile)
+            Start-Sleep -Milliseconds 750
+        }
+        if(!(Test-Shortcut $dlg)){throw 'Empty shortcut after pinyin and direct entry'}
     }
     Act $dlg 457 327
+    Start-Sleep -Milliseconds 500
     Shot $w 'phrase-added'
     Stop-Panels
     $initial=Type-Code 'added' $code $phrase
@@ -246,6 +277,8 @@ function Personal {
     Shot $w 'phrase-reopened'
     if(!$record.expansion){throw 'First candidate is not the new custom phrase'}
     # Locate the rightmost action in the sole row of this fresh guest profile.
+    $null=[LexProbe]::SetCursorPos(($w.x+795),($w.y+222))
+    Start-Sleep -Milliseconds 350
     $bmp=Read-Pixels $w
     try{
         $cols=@(foreach($column in 755..856){
@@ -283,6 +316,7 @@ function Personal {
 function Correction([bool]$on) {
     $tag=if($on){'on'}else{'off'}
     $w=Open-Panel 1
+    Set-Option $w 201 158 $false
     Set-Option $w 569 208 $on
     Shot $w "correction-$tag"
     Stop-Panels

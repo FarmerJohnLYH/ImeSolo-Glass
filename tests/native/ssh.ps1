@@ -75,6 +75,7 @@ try {
     $py="$root/venv/Scripts/python.exe"
     & $py -m pip install --disable-pip-version-check '--only-binary=:all:' --no-cache-dir 'asyncssh==2.24.2'
     if ($LASTEXITCODE) {throw 'Failed to stage isolated SSH endpoint dependency'}
+    if (Test-Path "$env:USERPROFILE/.vscode-server") {throw 'Existing VS Code Server left untouched'}
     $server=Start-Process $py -ArgumentList ('-B "{0}/ssh-fixture.py" "{1}" "{2}"' -f $PSScriptRoot,$root,$doc) -PassThru -WindowStyle Hidden -RedirectStandardError "$root/endpoint.log"
     for ($i=0; $i -lt 160 -and !(Test-Path "$root/ready") -and !$server.HasExited; $i++) {Start-Sleep -Milliseconds 100}
     if (!(Test-Path "$root/ready")) {throw 'SSH test endpoint not ready'}
@@ -96,7 +97,7 @@ try {
         'remote.SSH.path'=(Resolve-Path $ssh).Path;'remote.SSH.configFile'=(Resolve-Path $config).Path;
         'remote.SSH.remotePlatform'=@{imeqa='windows'};'remote.SSH.localServerDownload'='never';
         'remote.SSH.useLocalServer'=$false;'remote.SSH.showLoginTerminal'=$false;
-        'remote.SSH.serverInstallPath'=@{imeqa=(Join-Path $root 'vscode-server')};
+        'remote.SSH.useExecServer'=$false;
         'remote.SSH.connectTimeout'=60
     }
     $cfg | ConvertTo-Json -Depth 6 | Set-Content "$profileDir/User/settings.json" -Encoding utf8NoBOM
@@ -119,7 +120,7 @@ try {
     $arg='--user-data-dir "{0}" --extensions-dir "{1}" --new-window --disable-gpu --skip-welcome --skip-release-notes --file-uri "{2}"' -f $profileDir,$extensions,$uri
     $ide=Start-Process $editor -ArgumentList $arg -PassThru
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $until=[datetime]::UtcNow.AddSeconds(180)
+    $until=[datetime]::UtcNow.AddSeconds(125)
     $report.startupScreenshot=$false
     do {
         Start-Sleep -Milliseconds 500
@@ -183,9 +184,11 @@ try {
             activate='[Aa]ctivating extension.+failed'
         }
         $report.logSignals=@()
+        $report.logsRead=0
         foreach ($f in (Get-ChildItem "$profileDir/logs" -Recurse -File | Where-Object { $_.Extension -in ".log",".txt" })) {
             try {
                 $body=[IO.File]::ReadAllText($f.FullName)
+                $report.logsRead++
                 foreach ($signal in $patterns.Keys) {
                     if ($body -match $patterns[$signal] -and $signal -notin $report.logSignals) {
                         $report.logSignals+=$signal

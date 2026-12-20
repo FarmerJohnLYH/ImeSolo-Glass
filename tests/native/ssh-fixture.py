@@ -61,13 +61,55 @@ async def serve(root: Path, doc: Path):
         env = {k: v for k, v in os.environ.items() if k.lower() in keep}
         pipe = asyncio.subprocess.PIPE
         child = await asyncio.create_subprocess_exec(
-            str(exe), "-NoLogo", "-NoProfile", "-Command", "-",
+            str(exe), "-NoProfile",
             stdin=pipe, stdout=pipe, stderr=pipe, env=env, cwd=doc.parent,
             creationflags=0x08000000)  # CREATE_NO_WINDOW: never activate a console
+        # Reproduce the plain PowerShell stdin/stdout used by Windows
+        # OpenSSH, including banner and prompt. Some VS Code bootstraps wait
+        # for initial output before sending more commands. Never log commands,
+        # terminal output, server addresses or connection tokens.
+        observed = set()
+
+        def mark(name):
+            if name not in observed:
+                observed.add(name)
+                event(name)
+
+        async def feed():
+            while data := await channel.stdin.read(4096):
+                mark("input")
+                child.stdin.write(data)
+                await child.stdin.drain()
+            mark("input-eof")
+            child.stdin.close()
+
+        async def deliver(src, dest, kind):
+            while data := await src.read(4096):
+                mark(kind)
+                for name, pattern in [
+                    ("bootstrap", b": running"), ("download", b"download"),
+                    ("extract", b"extract"), ("listen", b"listeningon=="),
+                    ("installed", b"install"), ("failed", b"failed"),
+                    ("tls", b"secure channel"), ("parse-error", b"parsererror"),
+                    ("network-error", b"webexception"), ("missing", b"not recognized"),
+                    ("permission", b"access is denied")]:
+                    if pattern in data.lower():
+                        mark(name)
+                dest.write(data)
+                await dest.drain()
+
+        tasks = [asyncio.create_task(coro) for coro in (
+            feed(), deliver(child.stdout, channel.stdout, "stdout"),
+            deliver(child.stderr, channel.stderr, "stderr"))]
         try:
-            await channel.redirect(stdin=child.stdin, stdout=child.stdout, stderr=child.stderr)
-            channel.exit(await child.wait())
+            code = await child.wait()
+            await asyncio.gather(*tasks[1:], return_exceptions=True)
+            mark("exit-ok" if code == 0 else "exit-failed")
+            channel.exit(code)
         finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             if child.returncode is None:
                 child.terminate()
                 await child.wait()
