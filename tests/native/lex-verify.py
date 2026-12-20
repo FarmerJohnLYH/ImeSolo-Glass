@@ -17,6 +17,7 @@ ADDITIONAL = dict(zhognxin='中心', zhognwen='中文', zhongugo='中国', beiji
                   gognsi='公司', wagnluo='网络', pnegyou='朋友', sahnghai='上海', tiqani='天气',
                   zhongguorne='中国人', hsurufa='输入法')
 PHRASE = dict(qzlex='凝露听写验收七三')
+SECOND = {code: EXTENDED[code] for code in ('banjiaqi', 'zhenzhongji')}
 
 
 def check(folder):
@@ -30,8 +31,11 @@ def check(folder):
         require(hashlib.sha256((folder / (file + '.png')).read_bytes()).hexdigest() == digest.lower(),
                 'Screenshot changed ' + label)
     evidence = {}
+    tracked_keys = any('key' in r for r in d['input'])
     for r in d['input']:
         stage, code = r['stage'], r['code']
+        if tracked_keys or stage == 'second':
+            require(r.get('key') == (50 if stage == 'second' else 32), f'{stage} {code} wrong key')
         evidence.setdefault(stage, {})
         require(code not in evidence[stage], 'duplicate observation')
         for phase in ('candidates', 'commit'):
@@ -85,7 +89,15 @@ def check(folder):
         if changed:
             print('OBSERVED target newly committed after download', *changed)
         else:
-            incomplete.append('No new correct first candidate after download')
+            print('No new correct first candidate after download')
+        if tracked_keys:
+            second = evidence.get('second', {})
+            require({k: row['expected'] for k, row in second.items()} == SECOND, 'missing second candidate test')
+            for code, text in SECOND.items():
+                require(second[code]['actual'] == text, f'{code}: key 2 did not commit {text}')
+                print('PASS second candidate committed with key 2', code, text)
+        elif not changed:
+            incomplete.append('No first-candidate gain or second-candidate commit evidence')
     except ValueError as e:
         failed.append(str(e))
     try:

@@ -30,27 +30,53 @@ try {
         try{$g.CopyFromScreen($area.Location,[Drawing.Point]::Empty,$area.Size)
             $cap.Save((Join-Path $pwd 'observations/dual-stage.png'),[Drawing.Imaging.ImageFormat]::Png)
         }finally{$g.Dispose();$cap.Dispose()}
+        # Reference image verified in the lab: the exact device and signed publisher
+        # shown on a 1024x768 desktop. UIA omits some text in this system dialog.
+        function Image-SHA($img,$x,$y,$width,$height){
+            $pixels=[Collections.Generic.List[byte]]::new()
+            for($j=$y;$j -lt $y+$height;$j++){
+                for($i=$x;$i -lt $x+$width;$i++){
+                    $c=$img.GetPixel($i,$j)
+                    $pixels.Add($c.R);$pixels.Add($c.G);$pixels.Add($c.B)
+                }
+            }
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($pixels.ToArray()))
+        }
+        function Get-Capture($name) {
+            $im=[Drawing.Bitmap]::new($area.Width,$area.Height)
+            $ctx=[Drawing.Graphics]::FromImage($im)
+            try{$ctx.CopyFromScreen($area.Location,[Drawing.Point]::Empty,$area.Size)
+                $im.Save((Join-Path $pwd "observations/$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+            }finally{$ctx.Dispose()}
+            $im
+        }
         $any=[Windows.Automation.Condition]::TrueCondition
         $wins=[Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$any)
         foreach($w in $wins){
             if($stage.HasExited -or $w.Current.Name -ne 'Windows Security'){continue}
-            $image=(Get-Process -Id $w.Current.ProcessId).Path
+            $owner=$w.Current.ProcessId
+            $image=(Get-Process -Id $owner).Path
             $diag.promptOwner=[IO.Path]::GetFileName($image)
-            if([IO.Path]::GetDirectoryName($image) -ine "$env:WINDIR\System32" -or $diag.promptOwner -notin @('pnputil.exe','drvinst.exe','rundll32.exe','DeviceInstall.exe')){continue}
-            $all=$w.FindAll([Windows.Automation.TreeScope]::Descendants,$any)
-            $words=($all|ForEach-Object{$_.Current.Name}) -join ' '
-            if($words -notmatch 'SignPath Foundation' -or $words -notmatch 'MikeTheTech|Virtual Display|Display adapters' -or $words -notmatch 'install this device software'){continue}
-            $check=@($all|Where-Object{$_.Current.ControlType -eq [Windows.Automation.ControlType]::CheckBox})
-            $btn=@($all|Where-Object{$_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -match '^&?Install$'})
-            if($btn.Count -ne 1 -or $check.Count -gt 1){continue}
-            if($check.Count -eq 1){
-                if($check[0].Current.Name -notmatch 'Always trust'){continue}
-                $op=$check[0].GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-                if($op.Current.ToggleState -eq 'On'){$op.Toggle();Start-Sleep -Milliseconds 250}
-                if($op.Current.ToggleState -ne 'Off'){continue}
-            }
-            $diag.oneInstall=$true
-            $btn[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            if($image -ine "$env:WINDIR\System32\rundll32.exe" -or $area.Width -ne 1024 -or $area.Height -ne 768){continue}
+            $publisher='9c2697b1a5c379ed88e3d2fa09ed441803f6d7ae0efca0e85bf599449f1a46b4'
+            $install='e5cafd4202f0718fe12e3aac877259866dd9bd7b46182d72c17591b2833dd399'
+            $im=Get-Capture 'dual-before'
+            $diag.publisher=Image-SHA $im 308 286 232 36
+            $diag.trust=Image-SHA $im 256 362 22 26
+            $diag.button=Image-SHA $im 573 357 74 35
+            $im.Dispose()
+            if($diag.publisher -ne $publisher -or $diag.button -ne $install -or $diag.trust -ne '9143ed4d89274e89b64e32d05626641afc43dace7cfc64dbf80e90b2ec2c7708'){continue}
+            [VendorProbe]::Click(267,374,$false)
+            Start-Sleep -Milliseconds 650
+            $im=Get-Capture 'dual-unchecked'
+            try {
+                $clear=$true
+                foreach($i in 263..271){foreach($j in 370..377){if($im.GetPixel($i,$j).R -lt 205){$clear=$false}}}
+                if(!$clear -or (Image-SHA $im 308 286 232 36) -ne $publisher -or (Image-SHA $im 573 357 74 35) -ne $install){continue}
+                if($stage.HasExited -or [VendorProbe]::ForegroundPid() -ne $owner){continue}
+                $diag.oneInstall=$true
+                [VendorProbe]::Click(609,373,$false)
+            }finally{$im.Dispose()}
             break
         }
     }
