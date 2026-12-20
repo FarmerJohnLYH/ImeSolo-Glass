@@ -17,8 +17,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          lfs: ${{ startsWith(inputs.tag, 'bundle-') }}
       - uses: actions/cache@v4
-        if: ${{ !startsWith(inputs.tag, 'ai-') && !startsWith(inputs.tag, 'selfcheck-') && !startsWith(inputs.tag, 'panel-') }}
+        if: ${{ !startsWith(inputs.tag, 'bundle-') && !startsWith(inputs.tag, 'ai-') && !startsWith(inputs.tag, 'selfcheck-') && !startsWith(inputs.tag, 'panel-') }}
         with:
           path: vendor-cache
           key: ifly-3.0.1756-9ad30c26291b6b3f
@@ -40,7 +41,8 @@ jobs:
             $null=New-Item -ItemType Directory -Force build
             Copy-Item .\candidate\*.exe build\
             Copy-Item build\Glass.exe .\Glass.exe
-            if($suite -eq 'ai'){& ./tests/native/ai-install-check.ps1}
+            if($suite -eq 'bundle'){& ./tests/native/ai-bundle.ps1}
+            elseif($suite -eq 'ai'){& ./tests/native/ai-install-check.ps1}
             else {
               Copy-Item build\ImeSolo.exe pack\ImeSolo\ImeSolo.exe -Force
               Copy-Item build\Glass.exe pack\ImeSolo\Glass.exe -Force
