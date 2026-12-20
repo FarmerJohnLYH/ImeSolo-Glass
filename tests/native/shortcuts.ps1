@@ -45,10 +45,24 @@ public static class GlassKeyReview {
         }
         throw new Exception("Tray window missing");
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Pt { public int x,y; }
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Pt p);
     static IntPtr Editor(){
         IntPtr h=Window("ImeSolo.Keys");
         if(h==IntPtr.Zero)throw new Exception("No keyboard editor");
         if(GetForegroundWindow()!=h){SetForegroundWindow(h);Thread.Sleep(120);}
+        // A simulated tray notification does not grant foreground rights on
+        // a fresh desktop. Activate the visible, verified window like a user.
+        if(GetForegroundWindow()!=h && GetWindowRect(h,out Rect r)){
+            var p=new Pt{x=(r.x+r.right)/2,y=r.y+(r.bottom-r.y)*40/504};
+            if(WindowFromPoint(p)==h && SetCursorPos(p.x,p.y)){
+                Thread.Sleep(75);
+                if(WindowFromPoint(p)!=h)throw new Exception("Settings panel covered");
+                mouse_event(2,0,0,0,UIntPtr.Zero); Thread.Sleep(40);
+                mouse_event(4,0,0,0,UIntPtr.Zero); Thread.Sleep(160);
+            }
+        }
         if(GetForegroundWindow()!=h)throw new Exception("Editor not in foreground");
         return h;
     }
