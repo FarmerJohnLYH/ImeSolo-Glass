@@ -1,0 +1,20 @@
+{
+  "pass": true,
+  "stage": "complete",
+  "os": "10.0.26100.0",
+  "installedByWinGet": true,
+  "loopback": true,
+  "winget": "v1.11.510",
+  "validateExit": 0,
+  "installExit": 0,
+  "build": "D14DCAF7AC2B8E68EB6ACE197139E64F4E5D3A0C4641C63794CEAB0CBA1E282B",
+  "noRuntime": true,
+  "vendorSignature": "Valid",
+  "vendorExit": 2,
+  "decodeExit": 0,
+  "text": "立法机关采纳了第二种意见。",
+  "folder": "FarmerJohnLYH.ImeSolo__DefaultSource",
+  "unregister": "name",
+  "uninstallExit": 0,
+  "linkRemoved": true
+}
