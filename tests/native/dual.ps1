@@ -99,6 +99,8 @@ public static class ImeVirtualDisplay {
     [DllImport("setupapi.dll",SetLastError=true)]static extern bool SetupDiCallClassInstaller(uint fn,IntPtr s,ref Device d);
     [DllImport("setupapi.dll")]static extern bool SetupDiDestroyDeviceInfoList(IntPtr s);
     static void Expect(bool ok){if(!ok)throw new Win32Exception(Marshal.GetLastWin32Error());}
+    [DllImport("user32.dll")] public static extern int SetDisplayConfig(uint paths, IntPtr p, uint modes, IntPtr m, uint flags);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int key);
     public static void Add(){
         var cls=new Guid("4d36e968-e325-11ce-bfc1-08002be10318");
         var set=SetupDiCreateDeviceInfoList(ref cls,IntPtr.Zero);
@@ -113,16 +115,28 @@ public static class ImeVirtualDisplay {
     }
 }
 '@
+    # Keep the package's single virtual monitor configuration in its normal location.
+    if(!(Test-Path 'C:\VirtualDisplayDriver')){
+        $null=New-Item -ItemType Directory 'C:\VirtualDisplayDriver'
+        Copy-Item "$pkg\files\vdd_settings.xml" 'C:\VirtualDisplayDriver\vdd_settings.xml'
+    }
     [ImeVirtualDisplay]::Add()
     pnputil.exe /scan-devices
     Start-Sleep -Seconds 6
     $diag.devices=@(Get-PnpDevice -Class Display -PresentOnly |Select-Object FriendlyName,Status,Problem)
     if($diag.devices.Count -ge 2){
         $diag.stage='extend'
-        $p=Start-Process "$env:WINDIR\System32\DisplaySwitch.exe" -ArgumentList '/extend' -PassThru
-        $null=$p.WaitForExit(10000)
-        Start-Sleep -Seconds 3
-        $diag.attached=$true
+        # Use Windows' extended topology directly. DisplaySwitch may leave
+        # the projection panel with keyboard focus on Windows Server.
+        $diag.monitors=@(Get-PnpDevice -Class Monitor -PresentOnly | Select-Object FriendlyName,Status,Problem)
+        $diag.extendAttempts=@()
+        for($i=0;$i -lt 3;$i++){
+            if([ImeVirtualDisplay]::GetSystemMetrics(80) -ge 2){break}
+            $diag.extendAttempts+=[ImeVirtualDisplay]::SetDisplayConfig(0,[IntPtr]::Zero,0,[IntPtr]::Zero,0x84)
+            Start-Sleep -Seconds 4
+        }
+        $diag.screenCount=[ImeVirtualDisplay]::GetSystemMetrics(80)
+        $diag.attached=$diag.screenCount -ge 2
     }
 }catch{$diag.error=$_.Exception.GetBaseException().Message;$diag.line=$_.InvocationInfo.ScriptLineNumber}
 finally{$diag|ConvertTo-Json -Depth 6|Set-Content observations/dual.json -Encoding utf8}
