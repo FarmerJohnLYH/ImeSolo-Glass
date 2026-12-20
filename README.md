@@ -2,7 +2,13 @@
 
 ## 开始使用
 
-解压完整便携包，双击 `ImeSolo.exe`。把光标放到文档里，按 **F9** 开始，再按一次结束。按 **Esc** 取消。已有自定义快捷键时使用原来的组合键。
+在资源管理器里右击 ZIP，选择 **全部解压**。打开解压后的 `ImeSolo` 文件夹，确认 `runtime` 文件夹与 `ImeSolo.exe` 在一起，再双击主程序。把光标放到文档里，按 **F9** 开始，再按一次结束。按 **Esc** 取消。已有自定义快捷键时使用原来的组合键。
+
+**如果 Windows 提示「发布者未知」**　先选「不运行」。1.7.0 的两个原始便携包都没有代码签名。要核对下载文件，在下载目录打开 PowerShell，运行下方命令，将结果与仓库中的 [SHA256SUMS](portable/SHA256SUMS) 对应文件逐位比对。普通包请改用对应文件名。校验值一致仅说明文件与仓库版本相同。单位电脑请按 IT 的软件审批要求处理，无需关闭 SmartScreen。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ImeSolo-1.7.0-Portable-with-AI.zip'
+```
 
 升级前请先退出旧版，解压到新目录，把旧目录里的 `ImeSolo.ini` 复制过去。保留 `runtime` 目录。离线听写无需登录。
 

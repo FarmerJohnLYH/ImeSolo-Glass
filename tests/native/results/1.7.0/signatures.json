@@ -1,0 +1,20 @@
+{
+  "pass": true,
+  "stage": "complete",
+  "results": {
+    "ImeSolo.exe": {
+      "status": "NotSigned",
+      "sha256": "D14DCAF7AC2B8E68EB6ACE197139E64F4E5D3A0C4641C63794CEAB0CBA1E282B"
+    },
+    "Glass.exe": {
+      "status": "NotSigned",
+      "sha256": "22C3017E5FA2239CA2A070CD75C3EF4DB9DFA38C4A9AD2203A89046120E94DD9"
+    }
+  },
+  "archive": "6fdbd31793a950e1026dac28fff216f2462e85fb7733a6368d50e10710c46dd1",
+  "unsignedRejected": true,
+  "noSignerNoOutput": true,
+  "wrongPublisherRejected": true,
+  "sdkSignatureAccepted": true,
+  "model": "F02D9C62D249BAD358D491EC0864509C7DFE5B370C216F18951282E80A3DFC43"
+}
