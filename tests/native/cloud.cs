@@ -102,11 +102,31 @@ public sealed class CloudProbe {
     }
     public static IntPtr Panel(){return FindWindow("BaseGui","语音悬浮窗");}
     static int Owner(IntPtr hw){int pid;GetWindowThreadProcessId(hw,out pid);return pid;}
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    public static bool Owned(int pid,int x,int y){
+        return Owner(GetAncestor(WindowFromPoint(((long)y<<32)|(uint)x),2))==pid;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Gui {
+        public int cbSize,flags;
+        public IntPtr active,focus,capture,menu,move,caret;
+        public int left,top,right,bottom;
+    }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread,ref Gui info);
+    bool Focused(){
+        int pid;
+        var gui=new Gui{cbSize=Marshal.SizeOf<Gui>()};
+        return GetForegroundWindow()==note && GetGUIThreadInfo(GetWindowThreadProcessId(note,out pid),ref gui) && gui.focus==edit;
+    }
+    public bool exactProcess;
+    public int focusSamples,connectedDuringSpeech,activeAndConnected;
+    public string[] texts {get{return updates.ToArray();}}
+    private List<string> updates=new List<string>();
     IntPtr note,edit;
     public void Attach(IntPtr frame,int editorPid){
         note=frame;edit=FindWindowEx(frame,IntPtr.Zero,"Edit",null);
         Require(edit!=IntPtr.Zero&&Owner(note)==editorPid&&Owner(edit)==editorPid,"Need classic test Notepad");
-        Require(Read()==""&&GetForegroundWindow()==note,"Need empty, focused document");
+        Require(Read()==""&&Focused(),"Need empty, focused document");
     }
     string Read(){
         UIntPtr n;var s=new StringBuilder(512);
@@ -131,12 +151,13 @@ public sealed class CloudProbe {
         }
         return false;
     }
+    bool connectedNow;
     void Observe(string home,Process voice,bool online,Stopwatch clock){
         Require(!voice.HasExited,"Official client exited early");
-        if(GetForegroundWindow()!=note){focusStable=false;throw new InvalidOperationException("Editor lost focus");}
+        focusSamples++;if(!Focused()){focusStable=false;throw new InvalidOperationException("Editor lost focus");}
         IntPtr panel=Panel();
         if(panel!=IntPtr.Zero&&Owner(panel)==processId&&IsWindowVisible(panel))popupSamples++;
-        if(Established(2)||Established(23))connectedSamples++;
+        connectedNow=Established(2)||Established(23);if(connectedNow)connectedSamples++;
         networkSamples++;
         if(NetworkInterface.GetIsNetworkAvailable()!=online)networkStable=false;
         voice.Refresh();
@@ -149,12 +170,13 @@ public sealed class CloudProbe {
             }
         }
         moduleSamples++;
-        text=Read();if(text.Length>0&&firstTextMs<0)firstTextMs=(int)clock.ElapsedMilliseconds;
+        var current=Read();if(current!=text)updates.Add(current);text=current;if(text.Length>0&&firstTextMs<0)firstTextMs=(int)clock.ElapsedMilliseconds;
     }
     public void Play(string wav,string home,Process voice,bool online){
         CableOnly();
         var src=ReadWave(wav);sourceSamples=src.Length;processId=voice.Id;
         Require(string.Equals(voice.MainModule.FileName,Path.Combine(home,"iFlyVoice.exe"),StringComparison.OrdinalIgnoreCase),"Unexpected client");
+        exactProcess=true;
         var fmt=new Format{fmt=1,channels=1,rate=16000,bytes=32000,align=2,bits=16};
         var data=new short[src.Length+20000];
         Array.Copy(src,0,data,8000,src.Length);
@@ -177,12 +199,16 @@ public sealed class CloudProbe {
                 Thread.Sleep(45);
             }
             Require(popupSamples>0&&speechLogic,"No official voice panel or speech module");
+            Require(text.Length==0&&updates.Count==0,"Unexpected text before playback");
             MM(waveInAddBuffer(ih,ip,len));MM(waveInStart(ih));
             MM(waveOutWrite(oh,op,len));timer.Restart();
             int duration=data.Length/16;
             while(timer.ElapsedMilliseconds<duration+5500){
                 Observe(home,voice,online,timer);
-                if(timer.ElapsedMilliseconds>500&&timer.ElapsedMilliseconds<duration-500&&MicActive(processId))activeSamples++;
+                if(timer.ElapsedMilliseconds>500&&timer.ElapsedMilliseconds<duration-750){
+                    if(connectedNow)connectedDuringSpeech++;
+                    if(MicActive(processId)){activeSamples++;if(connectedNow)activeAndConnected++;}
+                }
                 Thread.Sleep(45);
             }
             played=(Marshal.PtrToStructure<Header>(op).flags&1)!=0;

@@ -92,8 +92,8 @@ function Read-Pixels($w){
     return $bmp
 }
 function Shot($w,[string]$label){
-    if($label -ne 'categories'){$null=[LexProbe]::SetCursorPos(3,3)}
-    Start-Sleep -Milliseconds 350
+    if($label -ne 'categories' -and $label -notlike 'menu-open-*'){$null=[LexProbe]::SetCursorPos(3,3)}
+    Start-Sleep -Milliseconds 260
     $bmp=Read-Pixels $w
     try{
         $file=Join-Path $folder "lex-$label.png"
@@ -113,7 +113,7 @@ function Type-Code([string]$stage,[string]$code,[string]$expect) {
     foreach($k in $code.ToUpperInvariant().ToCharArray()){[VendorProbe]::Key($n.pid,[byte]$k)}
     Shot $n "$stage-$code-candidates"
     [VendorProbe]::Key($n.pid,32)
-    Start-Sleep -Milliseconds 520
+    Start-Sleep -Milliseconds 300
     $text=[VendorProbe]::ReadNote($n.pid)
     if($text -eq '(edit timeout)'){throw "Edit timed out $stage $code"}
     Shot $n "$stage-$code-commit"
@@ -160,16 +160,34 @@ function Computer {
     $w=Open-Panel 2
     Act $w 778 528
     $dlg=Find-Panel 736 606
-    Start-Sleep -Seconds 3
-    Act $dlg 173 81
-    $menu=Find-Panel 168 175
-    Act $menu 69 96 -24
+    # Wait for the category list to load before opening the combo box.
+    # Capture and recheck the popup if the list is refreshed asynchronously.
+    Start-Sleep -Seconds 4
+    $menu=$null
+    for($i=1;$i -le 3;$i++){
+        if(!$menu){Act $dlg 173 81}
+        Shot $dlg "menu-open-$i"
+        $menu=Panels|Where-Object {$_.pid -eq $dlg.pid -and $_.width -eq 168 -and $_.height -eq 175}|Select-Object -First 1
+        if($menu){break}
+        Start-Sleep -Milliseconds 1800
+        $menu=Panels|Where-Object {$_.pid -eq $dlg.pid -and $_.width -eq 168 -and $_.height -eq 175}|Select-Object -First 1
+        if($menu){break}
+    }
+    if(!$menu){throw 'Missing 168x175 category popup after retries'}
+    Act $menu 59 44 -3
+    Act $menu 59 44 -20
     Shot $menu 'categories'
     Act $menu 60 16
-    Start-Sleep -Milliseconds 2100
-    Act $dlg 280 339 -24
+    Start-Sleep -Milliseconds 2400
+    $found=$false
+    foreach($i in 1..8){
+        Act $dlg 280 339 -6
+        Shot $dlg "category-page-$i"
+        $found=Check-Computer $dlg 49 549
+        if($found){break}
+    }
     Shot $dlg 'category-before'
-    if(!(Check-Computer $dlg 49 549)){throw 'Expected 计算机 8751 row missing, no download attempted'}
+    if(!$found){throw 'Expected 计算机 8751 row missing, no download attempted'}
     Act $dlg 646 557
     Start-Sleep -Seconds 5
     Shot $dlg 'category-downloaded'
@@ -195,20 +213,38 @@ function Personal {
     Act $w 776 106
     $dlg=Find-Panel 736 369
     Act $dlg 168 117
-    Set-Clipboard $code
-    [Windows.Forms.SendKeys]::SendWait('^v')
+    # The lowercase-only shortcut control filters Ctrl+V. Send physical VK
+    # pairs into this field. Use the clipboard only for the Chinese phrase.
+    foreach($key in $code.ToUpperInvariant().ToCharArray()){[VendorProbe]::Key($dlg.pid,[byte]$key)}
+    Start-Sleep -Milliseconds 240
     Act $dlg 167 225
     Set-Clipboard $phrase
     [Windows.Forms.SendKeys]::SendWait('^v')
     Shot $dlg 'phrase-entry'
+    # Uncommitted pinyin may still be active on some Windows profiles.
+    # Retry if the shortcut field is still blank.
+    $bmp=Read-Pixels $dlg
+    try{
+        $ink=0
+        foreach($row in 107..128){foreach($col in 27..110){
+            if($bmp.GetPixel($col,$row).G -lt 178){$ink++}
+        }}
+    }finally{$bmp.Dispose()}
+    if($ink -lt 12){
+        Act $dlg 168 117
+        [Windows.Forms.SendKeys]::SendWait('^a{BACKSPACE}')
+        if(!(Panels|Where-Object hwnd -eq $dlg.hwnd)){throw 'Phrase editor closed during retry'}
+        [Windows.Forms.SendKeys]::SendWait($code)
+        Shot $dlg 'phrase-entry-retry'
+    }
     Act $dlg 457 327
     Shot $w 'phrase-added'
     Stop-Panels
     $initial=Type-Code 'added' $code $phrase
     $record.expansion=($initial -ceq $phrase)
-    if(!$record.expansion){throw 'First candidate is not the new custom phrase'}
     $w=Open-Panel 2
     Shot $w 'phrase-reopened'
+    if(!$record.expansion){throw 'First candidate is not the new custom phrase'}
     # Locate the rightmost action in the sole row of this fresh guest profile.
     $bmp=Read-Pixels $w
     try{
@@ -250,7 +286,7 @@ function Correction([bool]$on) {
     Set-Option $w 569 208 $on
     Shot $w "correction-$tag"
     Stop-Panels
-    $tests=[ordered]@{niaho='你好';zhognguo='中国';womne='我们';shenem='什么';daija='大家';jitaian='今天'}
+    $tests=[ordered]@{niaho='你好';zhognguo='中国';womne='我们';shenem='什么';daija='大家';jitaian='今天';zhognxin='中心';zhognwen='中文';zhongugo='中国';beijign='北京';pignguo='苹果';gognsi='公司';wagnluo='网络';pnegyou='朋友';sahnghai='上海';tiqani='天气';zhongguorne='中国人';hsurufa='输入法'}
     foreach($term in $tests.Keys){$null=Type-Code $tag $term $tests[$term]}
 }
 try{

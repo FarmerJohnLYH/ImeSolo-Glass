@@ -30,7 +30,9 @@ class Tests(unittest.TestCase):
     def replay(self):
         with patch.dict(check.__globals__, dict(load=lambda folder, name: self.data,
                                                 vendor=lambda folder, name: None,
-                                                png=lambda folder, name: None)),              patch.object(Path, 'read_bytes', return_value=b''),              patch('hashlib.sha256') as sha, contextlib.redirect_stdout(io.StringIO()):
+                                                png=lambda folder, name: None)), \
+                patch.object(Path, 'read_bytes', return_value=b''), \
+                patch('hashlib.sha256') as sha, contextlib.redirect_stdout(io.StringIO()):
             sha.return_value.hexdigest.return_value = 'fake'
             return check(Path('.'))
 
@@ -56,6 +58,31 @@ class Tests(unittest.TestCase):
         self.data['frames'].pop('added-qzlex-candidates')
         with self.assertRaisesRegex(ValueError, 'missing capture'):
             self.replay()
+
+    def test_blank_baseline(self):
+        self.data['input'][0]['actual'] = ''
+        with self.assertRaisesRegex(ValueError, 'inconsistent'):
+            self.replay()
+
+    def test_missing_restoration(self):
+        self.data['optionsRestored'] = False
+        self.assertEqual(self.replay(), 1)
+
+    def test_absent_download(self):
+        self.data['downloadList'] = False
+        self.assertEqual(self.replay(), 1)
+
+    def test_no_corrected_typo(self):
+        for row in self.data['input']:
+            if row['stage'] == 'on':
+                row['actual'], row['match'] = '原样', False
+        self.assertEqual(self.replay(), 2)
+
+    def test_incomplete_typo_set(self):
+        self.data['input'].append(dict(stage='off', code='beijign', actual='测试', expected='北京', match=False))
+        for phase in ('candidates', 'commit'):
+            self.data['frames'][f'off-beijign-{phase}'] = 'fake'
+        self.assertEqual(self.replay(), 1)
 
     def test_missing_control(self):
         self.data['input'].pop()

@@ -13,6 +13,9 @@ EXTENDED = dict(diguixiajiang='递归下降', banjiaqi='半加器', sanliebiao='
                 zhenzhongji='帧中继', duolufuyongqi='多路复用器', chongruchengxu='重入程序',
                 zhilingliushuixian='指令流水线', huijiluxian='汇集路线')
 TYPO = dict(niaho='你好', zhognguo='中国', womne='我们', shenem='什么', daija='大家', jitaian='今天')
+ADDITIONAL = dict(zhognxin='中心', zhognwen='中文', zhongugo='中国', beijign='北京', pignguo='苹果',
+                  gognsi='公司', wagnluo='网络', pnegyou='朋友', sahnghai='上海', tiqani='天气',
+                  zhongguorne='中国人', hsurufa='输入法')
 PHRASE = dict(qzlex='凝露听写验收七三')
 
 
@@ -33,7 +36,7 @@ def check(folder):
         require(code not in evidence[stage], 'duplicate observation')
         for phase in ('candidates', 'commit'):
             require(f'{stage}-{code}-{phase}' in d['frames'], 'missing capture')
-        require(isinstance(r['actual'], str) and not r['actual'].startswith('(') and
+        require(isinstance(r['actual'], str) and r['actual'].strip() and not r['actual'].startswith('(') and
                 r['match'] is (r['actual'] == r['expected']), f'{stage} {code} inconsistent')
         evidence[stage][code] = r
 
@@ -43,12 +46,18 @@ def check(folder):
         for stage in (old, new):
             require({k: row['expected'] for k, row in evidence.get(stage, {}).items()} == expected,
                     f'Incomplete comparison {stage}')
-        changed = []
+        changed, lost, hits = [], [], [0, 0]
         for key, text in expected.items():
             before, after = evidence[old][key]['actual'], evidence[new][key]['actual']
             print(f'{key:<20} {before!r} -> {after!r} target={text}')
             if before != text and after == text:
                 changed.append(key)
+            if before == text and after != text:
+                lost.append(key)
+            hits[0] += before == text
+            hits[1] += after == text
+        print(f'{old} {hits[0]}/{len(expected)} -> {new} {hits[1]}/{len(expected)}; '
+              f'new {len(changed)}, lost {len(lost)}')
         return changed
 
     def pictures(*names):
@@ -77,7 +86,8 @@ def check(folder):
         failed.append(str(e))
     try:
         pictures('correction-off', 'correction-on')
-        changed = compare(TYPO, 'off', 'on')
+        expected = TYPO | ADDITIONAL if set(evidence.get('off', {})) & ADDITIONAL.keys() else TYPO
+        changed = compare(expected, 'off', 'on')
         if changed:
             print('OBSERVED target newly committed with correction enabled', *changed)
         else:

@@ -8,6 +8,7 @@ if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Isolated hosted desktop r
 $null=New-Item -ItemType Directory -Force -Path observations
 
 if(!(Test-Path 'pack/ImeSolo/ImeSolo.exe')){throw 'Stage portable in pack/ImeSolo first'}
+if($Suite -eq 'route'){ & "$PSScriptRoot/route-standalone.ps1" }
 if($Suite -eq 'lex'){ & "$PSScriptRoot/lex.ps1"; return }
 if($Suite -eq 'legacy'){
     $aiJob=Start-Job -FilePath "$PSScriptRoot/polish.ps1" -WorkingDirectory $pwd
@@ -63,7 +64,7 @@ if($env:CHECK_INSTALLED -eq '1'){
 
 switch($Suite){
     'route'     { & "$PSScriptRoot/route.ps1"; return }
-    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase observe -IsolatedDesktop; return }
+    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase control -IsolatedDesktop; return }
     'ssh'       { & "$PSScriptRoot/ssh.ps1"; return }
     'display'   { & "$PSScriptRoot/display.ps1"; return }
     'web'       { & "$PSScriptRoot/web-run.ps1"; return }

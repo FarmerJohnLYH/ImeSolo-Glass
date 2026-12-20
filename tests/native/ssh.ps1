@@ -32,6 +32,9 @@ function Read-Observer {
     }
 }
 try {
+    if ((Test-Path $root) -or [IO.Path]::GetDirectoryName($root) -ne $env:RUNNER_TEMP.TrimEnd('\','/')) {
+        throw 'Expected a fresh profile in the runner temp directory'
+    }
     $null = New-Item -ItemType Directory -Path "$root/remote","$profileDir/User",$extensions -Force
     [IO.File]::WriteAllText($doc, 'AB')
     if (!(Test-Path $ssh)) {throw 'Native Windows OpenSSH client missing'}
@@ -81,6 +84,10 @@ try {
     $report.before=Read-Remote
     if ($report.before -cne 'AB') {throw 'Remote fixture was not initialized'}
     $cfg=@{
+        # The only document is our own blank AB fixture in a unique disposable
+        # profile. Remote-SSH cannot start its terminal in Restricted Mode.
+        # Do not write this setting into a user's real VS Code installation.
+        'security.workspace.trust.enabled'=$false;
         'workbench.startupEditor'='none';'workbench.welcomePage.walkthroughs.openOnInstall'=$false;
         'workbench.enableExperiments'=$false;'files.autoSave'='afterDelay';'files.autoSaveDelay'=100;
         'files.insertFinalNewline'=$false;'editor.formatOnSave'=$false;'editor.fontSize'=20;
@@ -111,11 +118,18 @@ try {
     $uri='vscode-remote://ssh-remote+imeqa/'+$doc.Replace('\','/').Replace(' ','%20')
     $arg='--user-data-dir "{0}" --extensions-dir "{1}" --new-window --disable-gpu --skip-welcome --skip-release-notes --file-uri "{2}"' -f $profileDir,$extensions,$uri
     $ide=Start-Process $editor -ArgumentList $arg -PassThru
-    $until=[datetime]::UtcNow.AddSeconds(185)
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $until=[datetime]::UtcNow.AddSeconds(180)
+    $report.startupScreenshot=$false
     do {
         Start-Sleep -Milliseconds 500
         if ($app.HasExited -or $server.HasExited) {throw 'ImeSolo or loopback endpoint exited'}
         $seen=Read-Observer | Select-Object -Last 1
+        if (!$report.startupScreenshot -and $clock.Elapsed.TotalSeconds -gt 22 -and
+            ([VendorProbe]::ForegroundPid() -eq $ide.Id)) {
+            & "$PSScriptRoot/snapshot.ps1" "$label-setup"
+            $report.startupScreenshot=$true
+        }
         if ([datetime]::UtcNow -gt $until) {throw 'No active Remote-SSH document, check connection and first-run dialogs'}
     } until ($seen.focused -and !$seen.dirty -and $seen.text -ceq 'AB' -and [DictationDesktop]::ForegroundIs($editor,$name))
     $report.stage='dictation'
@@ -132,6 +146,8 @@ try {
     $report.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $root
     $report.stage='readback'
     $report.after=Read-Remote
+    # Allow the independent UI observer's next read-only sample to arrive.
+    Start-Sleep -Milliseconds 240
     if ($report.after -cne ('A'+$report.expected+'7B')) {throw 'SSH read-back did not confirm final marker at caret'}
     $report.stage='pass'
     $report.pass=$true
@@ -141,6 +157,9 @@ try {
     if ($report.stage -in 'connect','dictation','readback') {& "$PSScriptRoot/snapshot.ps1" $label}
 } finally {
     $report.active=@(Read-Observer)
+    if (Test-Path "$log.status") {
+        $report.uiSignals=@(Get-Content "$log.status" | Where-Object {$_ -match '^[a-z-]+$'} | Select-Object -Unique)
+    }
     # Only stable categories leave the ephemeral profile. Never upload SSH or extension logs.
     if (!$report.pass -and (Test-Path "$profileDir/logs")) {
         $patterns=[ordered]@{
@@ -156,9 +175,15 @@ try {
             connected='Resolved .+ssh-remote|resolveAuthority.+returned'
             observer='imeqa.ssh-observe'
             timeout='timed out|Timeout'
+            restricted='restricted mode|[Uu]ntrusted workspace'
+            reconnect='reconnect|Reconnecting'
+            shell='Exit code|process exited'
+            missingFile='[Ff]ile not found|[Ff]ile does not exist|ENOENT|not a directory'
+            disconnected='connection refused|connection closed|failed to connect'
+            activate='[Aa]ctivating extension.+failed'
         }
         $report.logSignals=@()
-        foreach ($f in (Get-ChildItem "$profileDir/logs" -Recurse -File -Filter '*.log')) {
+        foreach ($f in (Get-ChildItem "$profileDir/logs" -Recurse -File | Where-Object { $_.Extension -in ".log",".txt" })) {
             try {
                 $body=[IO.File]::ReadAllText($f.FullName)
                 foreach ($signal in $patterns.Keys) {

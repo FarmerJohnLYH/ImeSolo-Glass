@@ -1,7 +1,7 @@
 # User-initiated observation only. Never launch this on a personal desktop.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('observe','blocked','online')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('observe','blocked','online','control')][string]$Phase,
     [Parameter(Mandatory)][switch]$IsolatedDesktop,
     [string]$HomeDir="${env:ProgramFiles(x86)}\iFlytek\iFlyIME\3.0.1756",
     [string]$Wav='speech.wav',
@@ -25,13 +25,16 @@ function Offline-Files {
         $_.Name -in 'esr','msc','EdgeEsr.dll','EdgeMlp.dll','msc.dll'
     } | Select-Object -ExpandProperty Name -Unique)
 }
-function Voice-Settings([bool]$Restore) {
+function Voice-Settings([bool]$Restore,[switch]$ReadOnly) {
     $program=Join-Path $HomeDir 'iFlyIMEConfig.exe'
     $script:cfg=Start-Process -FilePath $program -WorkingDirectory $HomeDir -ArgumentList '--select 5' -PassThru
     Start-Sleep -Milliseconds 2400
     $w=[VendorProbe]::Windows()|Where-Object {$_.visible -and $_.process -eq 'iFlyIMEConfig' -and $_.width -eq 940 -and $_.height -eq 580}|Select-Object -First 1
     if(!$w -or (Get-Process -Id $w.pid).Path -ne $program){throw 'Unexpected vendor settings frame'}
     $script:cfg=Get-Process -Id $w.pid
+    if([VendorProbe]::ForegroundPid() -ne $w.pid -and [CloudProbe]::Owned($w.pid,$w.x+210,$w.y+20)){
+        [VendorProbe]::Click(($w.x+210),($w.y+20),$false)
+    }
     function Click-Setting([int]$X,[int]$Y){
         if([VendorProbe]::ForegroundPid() -ne $w.pid){throw 'Settings lost foreground'}
         [VendorProbe]::Click(($w.x+$X),($w.y+$Y),$false)
@@ -45,6 +48,7 @@ function Voice-Settings([bool]$Restore) {
     }
     try{
         Click-Setting 85 431
+        if($ReadOnly){Crop-Voice 'reopened';return}
         if(!$Restore){Crop-Voice 'before'}
         Click-Setting 439 257
         $dropdown=[VendorProbe]::Windows() |Where-Object {
@@ -54,7 +58,7 @@ function Voice-Settings([bool]$Restore) {
         } | Select-Object -First 1
         if(!$dropdown){throw 'Unexpected offline voice choices'}
         if($Restore){Click-Setting 310 326;Crop-Voice 'restored'}
-        else{Click-Setting 310 395;Crop-Voice 'off'}
+        else{$report.requestedOff=$true;Click-Setting 310 395;Crop-Voice 'off'}
     }finally{if(!$cfg.HasExited){$null=$cfg.CloseMainWindow()}; Start-Sleep -Milliseconds 850}
 }
 try {
@@ -75,6 +79,10 @@ try {
     $report.originalInstalled=(Test-Path "${env:ProgramFiles(x86)}\iFlytek\iFlyIME") -or [bool](Get-Process iFlyInput -ErrorAction Ignore)
     $report.link=[Net.NetworkInformation.NetworkInterface]::GetIsNetworkAvailable()
     if(($Phase -eq 'blocked') -eq $report.link){throw 'Invalid external network state'}
+    if($Phase -eq 'control'){
+        & "$PSScriptRoot/cloud-control.ps1"
+        return
+    }
     if($Phase -ne 'observe' -and ($report.excludedBefore.Count -or $report.originalInstalled)){throw 'Control requires clean copy, no model or installation'}
     if($Phase -eq 'observe' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $env:USE_VENDOR -eq '1'){
         $report.stage='settings'
@@ -107,7 +115,7 @@ try {
         try{Voice-Settings $true;$report.restoreRequested=$true}
         catch{$report.restoreError=$_.Exception.Message}
     }
-    if($probe){$report.probe=$probe}
+    if($probe -and $Phase -ne 'control'){$report.probe=$probe}
     if(Test-Path -LiteralPath $HomeDir){$report.excludedAfter=@(Offline-Files)}
     $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$out/cloud-$Phase.json" -Encoding utf8
     Write-Host "Official client trial: $($report.stage) $($report.error)"

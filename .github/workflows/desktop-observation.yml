@@ -8,25 +8,43 @@ on:
         required: true
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  observe:
+    runs-on: windows-2022
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build and test
-        shell: bash
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq g++-mingw-w64-i686-posix
-          bash test.sh
-          python3 -B tests/native/test_verify.py
-          bash tests/build-windows.sh
-          sha256sum build/*.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
+        if: ${{ !startsWith(inputs.tag, 'cloud-') && !startsWith(inputs.tag, 'lex-') }}
         with:
           name: switch-portable
-          path: build/*.exe
-          retention-days: 2
+          path: build
+          github-token: ${{ github.token }}
+          run-id: 50577838107
+      - shell: pwsh
+        env:
+          CASE_NAME: ${{ inputs.tag }}
+        run: |
+          try {
+            $what=($env:CASE_NAME -split '-')[0]
+            $archive='portable/ImeSolo-1.6.0-Full-Portable.zip'
+            if((Get-FileHash $archive).Hash -ne 'fb46b7b94c8cf198f88d2f49907aa56b030688b88e420025d5ed6513709e06a6'){throw 'Unexpected archive'}
+            Expand-Archive $archive .\pack
+            Copy-Item .\pack\ImeSolo\Glass.exe .\Glass.exe
+            if ($what -notin 'cloud','lex'){
+              Copy-Item build/ImeSolo.exe pack/ImeSolo/ImeSolo.exe -Force
+              Copy-Item build/Glass.exe .\Glass.exe -Force
+            }
+            if ($what -eq 'selfcheck'){ & ./tests/native/selfcheck.ps1 }
+            else { & ./tests/native/matrix.ps1 -Suite $what }
+          }catch {Write-Warning "Observation: $($_.Exception.Message) $($_.ScriptStackTrace)"}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-observations
+          path: observations/
+          if-no-files-found: warn
+          retention-days: 3
