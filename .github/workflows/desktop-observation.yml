@@ -9,29 +9,24 @@ on:
 permissions:
   contents: read
 jobs:
-  observe:
-    runs-on: windows-2022
-    timeout-minutes: 16
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - shell: pwsh
-        env:
-          CASE_NAME: ${{ inputs.tag }}
+      - name: Build and test
+        shell: bash
         run: |
-          try {
-            $what=($env:CASE_NAME -split '-')[0]
-            $archive='portable/ImeSolo-1.6.0-Full-Portable.zip'
-            if((Get-FileHash $archive).Hash -ne 'fb46b7b94c8cf198f88d2f49907aa56b030688b88e420025d5ed6513709e06a6'){throw 'Unexpected archive'}
-            Expand-Archive $archive .\pack
-            Copy-Item .\pack\ImeSolo\Glass.exe .\Glass.exe
-            & ./tests/native/matrix.ps1 -Suite $what
-          }catch {Write-Warning "Observation: $($_.Exception.Message) $($_.ScriptStackTrace)"}
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-mingw-w64-i686-posix
+          bash test.sh
+          python3 -B tests/native/test_verify.py
+          bash tests/build-windows.sh
+          sha256sum build/*.exe
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: desktop-observations
-          path: observations/
-          if-no-files-found: warn
-          retention-days: 3
+          name: switch-portable
+          path: build/*.exe
+          retention-days: 2

@@ -295,7 +295,7 @@ class StatusOrb {
         }
         // Keep the compact surface visible while the settings page is
         // foreground and while the input context is being recreated on close.
-        // Only track a settings window opened through this button.
+        // Track only stock settings requested through the button or tray.
         if(settingsUntil){
             HWND fg=GetForegroundWindow();
             auto now=GetTickCount64();
@@ -346,10 +346,7 @@ class StatusOrb {
                 self->tick();return 0;
             case WM_LBUTTONUP:self->toggle();return 0;
             case WM_RBUTTONUP:
-                if(self->state==State::Idle){
-                    self->settingsUntil=GetTickCount64()+2500;
-                    PostMessageW(self->controller,openSettings,0,0);
-                }
+                if(self->state==State::Idle)PostMessageW(self->controller,openSettings,0,0);
                 return 0;
             case WM_MOUSEMOVE:
                 if(!self->over){
@@ -372,6 +369,7 @@ class StatusOrb {
     }
 public:
     static constexpr UINT openSettings=WM_APP+132;
+    void openingSettings(){settingsUntil=GetTickCount64()+2500;}
     bool stockVoice(){return state==State::Idle&&stockMicrophone();}
     void start(HWND host){
         controller=host;

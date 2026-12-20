@@ -14,7 +14,7 @@ namespace update {
 using W=std::wstring;
 using Bytes=std::vector<unsigned char>;
 using Version=std::array<unsigned,3>;
-constexpr Version current{1,6,0};
+constexpr Version current{1,6,1};
 constexpr UINT finished=WM_APP+101;
 constexpr UINT_PTR timer=9;
 enum Result { Latest, Ready, NoClient, Network, Invalid, Locked };

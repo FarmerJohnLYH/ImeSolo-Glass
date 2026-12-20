@@ -283,6 +283,7 @@ public:
         return active;
     }
     bool editing()const{return editor!=nullptr;}
+    const Str& settingsPath()const{return path;}
     Str label()const{return name(current);}
     bool show(){
         if(editor){SetForegroundWindow(editor);return true;}
