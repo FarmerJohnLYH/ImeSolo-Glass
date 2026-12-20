@@ -61,7 +61,8 @@ def check(folder):
         return changed
 
     def pictures(*names):
-        require(all(name in d['frames'] for name in names), 'Missing ' + ', '.join(names))
+        missing = [name for name in names if name not in d['frames']]
+        require(not missing, 'Missing ' + ', '.join(missing))
     try:
         pictures('phrase-entry', 'phrase-before', 'phrase-added', 'phrase-reopened', 'phrase-after')
         require(compare(PHRASE, 'initial', 'added') and d.get('expansion') is True,
@@ -73,10 +74,13 @@ def check(folder):
         failed.append(str(e))
     try:
         pictures('controlled', 'category-before', 'category-downloaded', 'category-installed', 'category-reopened')
+        if 'catalog-online' in d['frames'] or 'post-controlled' in d['frames']:
+            pictures('catalog-online', 'post-controlled')
         require(d.get('downloadList') is True and d.get('persisted') is True,
                 'computer lexicon not visible after reopening')
         print('PASS 计算机 8751 install and reopen')
-        expected = BASE | EXTENDED if set(evidence.get('base', {})) & EXTENDED.keys() else BASE
+        full = 'catalog-online' in d['frames'] or set(evidence.get('base', {})) & EXTENDED.keys()
+        expected = BASE | EXTENDED if full else BASE
         changed = compare(expected, 'base', 'installed')
         if changed:
             print('OBSERVED target newly committed after download', *changed)
@@ -86,7 +90,8 @@ def check(folder):
         failed.append(str(e))
     try:
         pictures('correction-off', 'correction-on')
-        expected = TYPO | ADDITIONAL if set(evidence.get('off', {})) & ADDITIONAL.keys() else TYPO
+        full = 'catalog-online' in d['frames'] or set(evidence.get('off', {})) & ADDITIONAL.keys()
+        expected = TYPO | ADDITIONAL if full else TYPO
         changed = compare(expected, 'off', 'on')
         if changed:
             print('OBSERVED target newly committed with correction enabled', *changed)

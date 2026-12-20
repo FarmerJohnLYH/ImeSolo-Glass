@@ -72,9 +72,9 @@ def probe(p, kind):
 
 def control(folder, record):
     require(record['stage'] == 'captured', 'control never completed')
-    flags(record, 'ruleActive ruleRemoved')
+    flags(record, 'ruleRemoved')
     for name in PROGRAMS:
-        require(record['signatures'][name] in ('Valid', 'NotSigned'), f'component signature error: {name}')
+        require(record['signatures'][name] == 'Valid', f'component signature error: {name}')
     require(record['labels']['off'] == record['labels']['reopen'] != record['labels']['before'],
             'setting was not persisted')
     check_page(folder, 'reopened', OFF)
@@ -91,8 +91,11 @@ def control(folder, record):
     require([t['kind'] for t in trials] == ['online', middle, 'restored-network'], 'unexpected phase order')
     for t in trials:
         require(t['complete'] is True and not t.get('error'), f"{t['kind']} incomplete: {t.get('error', '')}")
+        if 'docPid' in t:
+            require(integer(t, 'docPid') == integer(t, 'focusPidBefore') > 0, 'unexpected editor PID')
         print(probe(t['probe'], t['kind']))
         png(folder, 'cloud-' + t['kind'] + '-note')
+    flags(record, 'ruleActive')
     require(len({t['probe']['processId'] for t in trials}) == 3, 'fresh processes not proved')
     require(record.get('restoreRequested') is True and not record.get('restoreError'), 'offline setting not restored')
     check_page(folder, 'restored', DEFAULT)

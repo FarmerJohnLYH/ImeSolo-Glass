@@ -39,6 +39,30 @@ class Tests(unittest.TestCase):
     def test_complete(self):
         self.assertEqual(self.replay(), 0)
 
+    def add_full_set(self):
+        self.data['frames'].update({'catalog-online': 'fake', 'post-controlled': 'fake'})
+        for stage, terms in [('base', 'EXTENDED'), ('installed', 'EXTENDED'),
+                             ('off', 'ADDITIONAL'), ('on', 'ADDITIONAL')]:
+            for code, term in lex[terms].items():
+                hit = stage in ('installed', 'on')
+                self.data['input'].append(dict(stage=stage, code=code, expected=term,
+                                                actual=term if hit else '测试', match=hit))
+                for phase in ('candidates', 'commit'):
+                    self.data['frames'][f'{stage}-{code}-{phase}'] = 'fake'
+
+    def test_current_complete(self):
+        self.add_full_set()
+        self.assertEqual(self.replay(), 0)
+
+    def test_missing_offline_control_after_catalog(self):
+        self.add_full_set()
+        self.data['frames'].pop('post-controlled')
+        self.assertEqual(self.replay(), 1)
+
+    def test_current_set_truncated(self):
+        self.data['frames'].update({'catalog-online': 'fake', 'post-controlled': 'fake'})
+        self.assertEqual(self.replay(), 1)
+
     def test_no_gain(self):
         for row in self.data['input']:
             if row['stage'] == 'base':
