@@ -79,9 +79,21 @@ try {
     # A fresh, disposable Windows target uses the official classic server for
     # this exact editor build. Stage the archive via native curl so the SSH
     # PowerShell bootstrap need not download it using legacy WebClient.
-    $product=Get-Content -Raw (Join-Path (Split-Path $editor) 'resources/app/product.json') | ConvertFrom-Json -AsHashtable
-    $commit=$product.commit
-    if($commit -notmatch '^[0-9a-f]{40}$'){throw 'Editor build commit missing'}
+    # Current archive builds keep resources in a versioned subdirectory,
+    # so prefer the commit reported by this same signed editor's CLI.
+    $version=@(& $cli --user-data-dir $profileDir --extensions-dir $extensions --version)
+    $commit=(@($version | ForEach-Object {$_.Trim()} | Where-Object {$_ -match '^[0-9a-f]{40}$'}))[0]
+    $report.commitSource='code --version'
+    if(!$commit){
+        $editorDir=Split-Path $editor
+        $products=@(Get-ChildItem -LiteralPath $editorDir -Depth 3 -Recurse -File -Filter product.json | Where-Object {
+            $_.DirectoryName.Replace('\','/').EndsWith('/resources/app')
+        })
+        if($products.Count -ne 1){throw 'Editor product manifest missing or ambiguous'}
+        $commit=(Get-Content -Raw -LiteralPath $products[0].FullName | ConvertFrom-Json -AsHashtable).commit
+        $report.commitSource='resources/app/product.json'
+    }
+    if(!$commit -or $commit -notmatch '^[0-9a-f]{40}$'){throw 'Editor build commit missing'}
     $report.commit=$commit
     $report.stage='server-download'
     $base="$env:USERPROFILE/.vscode-server/bin/$commit"
@@ -99,6 +111,7 @@ try {
     $null=New-Item -ItemType Directory -Force -Path (Split-Path $base)
     Move-Item -LiteralPath $serverDir -Destination $base
     $report.serverPrepared=(Test-Path "$base/node.exe") -and (Test-Path "$base/out/server-main.js")
+    if (!$report.serverPrepared) {throw 'Server binary or bootstrap script absent after staging'}
     $report.stage='endpoint'
     $server=Start-Process $py -ArgumentList ('-B "{0}/ssh-fixture.py" "{1}" "{2}"' -f $PSScriptRoot,$root,$doc) -PassThru -WindowStyle Hidden -RedirectStandardError "$root/endpoint.log"
     for ($i=0; $i -lt 160 -and !(Test-Path "$root/ready") -and !$server.HasExited; $i++) {Start-Sleep -Milliseconds 100}
