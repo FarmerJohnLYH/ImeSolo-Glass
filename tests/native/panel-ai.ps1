@@ -92,7 +92,7 @@ try {
     # Provide the same blank foreground host as the other desktop scenarios.
     $desktop=Start-Process notepad.exe -WindowStyle Maximized -PassThru
     if (!$desktop.WaitForInputIdle(6500)) {throw 'Notepad failed to open'}
-    Start-Sleep -Milliseconds 700
+    Start-Sleep -Milliseconds 950
     $dir=Sample '正常安装'
     Copy-Item "$assets/$gg" $dir
     Start-Panel

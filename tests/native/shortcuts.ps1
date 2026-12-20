@@ -51,19 +51,26 @@ public static class GlassKeyReview {
     static IntPtr Editor(){
         IntPtr h=Window("ImeSolo.Keys");
         if(h==IntPtr.Zero)throw new Exception("No keyboard editor");
-        if(GetForegroundWindow()!=h){SetForegroundWindow(h);Thread.Sleep(120);}
-        // A simulated tray notification does not grant foreground rights on
-        // a fresh desktop. Activate the visible, verified window like a user.
-        if(GetForegroundWindow()!=h && GetWindowRect(h,out Rect r)){
+        // A synthetic notification has no input privileges of its own. On
+        // new desktops the session may also still be connecting. Do not click
+        // anything until hit testing verifies the new panel owns the point.
+        IntPtr under=IntPtr.Zero;
+        bool positioned=false;
+        for(int pass=0;pass<18 && GetForegroundWindow()!=h;pass++){
+            if(pass==0)SetForegroundWindow(h);
+            Thread.Sleep(240);
+            if(GetForegroundWindow()==h)break;
+            if(!GetWindowRect(h,out Rect r))throw new Exception("Panel disappeared");
             var p=new Pt{x=(r.x+r.right)/2,y=r.y+(r.bottom-r.y)*40/504};
-            if(WindowFromPoint(p)==h && SetCursorPos(p.x,p.y)){
-                Thread.Sleep(75);
-                if(WindowFromPoint(p)!=h)throw new Exception("Settings panel covered");
-                mouse_event(2,0,0,0,UIntPtr.Zero); Thread.Sleep(40);
-                mouse_event(4,0,0,0,UIntPtr.Zero); Thread.Sleep(160);
+            under=WindowFromPoint(p);
+            if(under==h && (positioned=SetCursorPos(p.x,p.y))){
+                Thread.Sleep(80);
+                if(WindowFromPoint(p)!=h)continue;
+                mouse_event(2,0,0,0,UIntPtr.Zero); Thread.Sleep(60);
+                mouse_event(4,0,0,0,UIntPtr.Zero); Thread.Sleep(250);
             }
         }
-        if(GetForegroundWindow()!=h)throw new Exception("Editor not in foreground");
+        if(GetForegroundWindow()!=h)throw new Exception("Editor not in foreground: panel="+h+" under="+under+" cursor="+positioned+" foreground="+GetForegroundWindow());
         return h;
     }
     public static void Open(bool right){
