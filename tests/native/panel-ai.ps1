@@ -70,7 +70,9 @@ function Wait-Setup([int]$expected){
         Start-Sleep -Milliseconds 180
         if($app.HasExited){throw 'App exited during setup'}
         if(Test-Path "$dir/ImeSolo-AI.log"){
-            $log=[IO.File]::ReadAllText("$dir/ImeSolo-AI.log")
+            $inputLog=[IO.File]::Open("$dir/ImeSolo-AI.log",[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+            $reader=[IO.StreamReader]::new($inputLog)
+            try{$log=$reader.ReadToEnd()}finally{$reader.Dispose()}
             if($log -match '(?m)^exit=(\d+)\s*$'){
                 if([int]$Matches[1] -ne $expected){throw "Unexpected installation result $($Matches[1])"}
                 if($log -match 'source=online|curl=' -or $log -notmatch 'source=offline asset=model' -or
@@ -86,6 +88,8 @@ try {
     Save-State
     if((Get-FileHash "$assets/$zip").Hash -ne $rtSha -or (Get-FileHash "$assets/$gg").Hash -ne $ggSha){throw 'Unverified assets'}
     $null=New-Item -ItemType Directory $base
+    try {(New-Object -ComObject Shell.Application).MinimizeAll()} catch {}
+    Start-Sleep -Milliseconds 700
     $dir=Sample '正常安装'
     Copy-Item "$assets/$gg" $dir
     Start-Panel

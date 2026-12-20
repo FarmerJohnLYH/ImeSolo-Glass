@@ -115,8 +115,9 @@ try {
     $r.stage='policy'
     $ps="$env:windir/System32/WindowsPowerShell/v1.0/powershell.exe"
     $flags=@('-NoLogo','-NoProfile','-NonInteractive')
-    $probe=Invoke-Child $ps $root ($flags+@('-Command','Get-ExecutionPolicy')) 20 $true
-    $r.restricted=$probe.exit -eq 0 -and $probe.out -eq 'Restricted'
+    $probe=Invoke-Child $ps $root ($flags+@('-Command','if ((Get-ExecutionPolicy).ToString() -eq ''Restricted'') { exit 37 } else { exit 38 }')) 20 $true
+    $r.policyProbeExit=$probe.exit
+    $r.restricted=$probe.exit -eq 37
     [IO.File]::WriteAllText("$root/probe.ps1","exit 0")
     $probe=Invoke-Child $ps $root ($flags+@('-File',"$root/probe.ps1")) 20 $true
     $r.scriptRejected=$probe.exit -ne 0 -and $probe.policyBlocked
