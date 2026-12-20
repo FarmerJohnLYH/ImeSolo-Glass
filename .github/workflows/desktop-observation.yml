@@ -24,6 +24,12 @@ jobs:
           path: build
           github-token: ${{ github.token }}
           run-id: 50577838107
+      - name: Reuse a verified copy of the official installer in this testing branch
+        if: ${{ !startsWith(inputs.tag, 'selfcheck-') }}
+        uses: actions/cache@v4
+        with:
+          path: vendor-cache
+          key: ifly-3.0.1756-9ad30c26291b6b3f
       - shell: pwsh
         env:
           CASE_NAME: ${{ inputs.tag }}

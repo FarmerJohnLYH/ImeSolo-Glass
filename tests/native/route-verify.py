@@ -57,6 +57,16 @@ if __name__ == "__main__":
         check(data, args.candidate)
         for label, *_ in MENUS + PAGES:
             verify.png(args.folder, "route-" + label)
+        if (args.folder / "route-no-vendor.json").exists():
+            missing = verify.load(args.folder, "route-no-vendor")
+            flags(missing, "pass preserved")
+            require(missing["installed"] is False and missing["method"] == "orb-request-message" and
+                    missing["window"] == "ImeSolo.Keys" and
+                    missing["exeSHA256"] == data["exeSHA256"], "fallback mismatch")
+            verify.png(args.folder, "route-no-vendor")
+            print("PASS request fallback without vendor installed")
+        else:
+            print("NOT RUN optional no-vendor request fallback")
         print("PASS settings routes, both restarts and read-only INI", data["exeSHA256"])
     except (ValueError, IndexError, KeyError, TypeError, OSError, AttributeError) as e:
         raise SystemExit("FAIL settings routes: " + str(e))
