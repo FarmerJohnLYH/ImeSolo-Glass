@@ -67,6 +67,20 @@ try {
         $state.scale=[DisplayProbe]::Increase()
     } catch { $state.scaleDiagnostic=$_.Exception.GetBaseException().Message }
     Start-Sleep -Seconds 3
+    # On new extended desktops Explorer may create the secondary taskbars
+    # tens of seconds after plug-in. Start the strict comparison only after
+    # they settle, and retain the independent per-document observations.
+    if($state.before.Length -gt 1){
+        $state.shellSamples=@()
+        for($wait=0;$wait -lt 20;$wait++){
+            $topology=[DisplayProbe]::Screens()
+            $state.shellSamples+=,($topology|ForEach-Object { $_.screen.bottom-$_.work.bottom })
+            $unsettled=@($topology|Where-Object {$_.screen.bottom -eq $_.work.bottom})
+            if(!$unsettled.Count){break}
+            Start-Sleep -Seconds 3
+        }
+        Start-Sleep -Seconds 3
+    }
     $state.active=[DisplayProbe]::Screens()
     Write-State
     foreach($i in 0..($state.active.Length-1)){

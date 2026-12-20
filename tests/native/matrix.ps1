@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route')]
+    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -53,7 +53,7 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:CHECK_ORB='1'
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
-    if($Suite -in 'route','cloud','ssh','display'){$env:USE_VENDOR='1'}
+    if($Suite -in 'route','cloud','ssh','display','dual'){$env:USE_VENDOR='1'}
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60
     $vendorState=Get-Content -Raw ./observations/vendor.json | ConvertFrom-Json
     if($vendorState.stage -ne 'pass' -or !$vendorState.registered -or !$vendorState.typed){
@@ -63,8 +63,9 @@ if($env:CHECK_INSTALLED -eq '1'){
 }
 
 switch($Suite){
+    'dual'      { & "$PSScriptRoot/dual.ps1"; & "$PSScriptRoot/display.ps1"; return }
     'route'     { & "$PSScriptRoot/route.ps1"; return }
-    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase control -IsolatedDesktop; return }
+    'cloud'     { & "$PSScriptRoot/cloud.ps1" -Phase control -IsolatedDesktop -InFlight; return }
     'ssh'       { & "$PSScriptRoot/ssh.ps1"; return }
     'display'   { & "$PSScriptRoot/display.ps1"; return }
     'web'       { & "$PSScriptRoot/web-run.ps1"; return }

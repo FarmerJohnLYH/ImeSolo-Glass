@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 import asyncssh
 
 
@@ -57,17 +58,84 @@ async def serve(root: Path, doc: Path):
         keep = {"path", "pathext", "userprofile", "username", "home", "appdata", "localappdata",
                 "programfiles", "programfiles(x86)", "systemdrive", "systemroot", "windir",
                 "homedrive", "homepath", "computername", "temp", "tmp", "comspec", "psmodulepath",
-                "os", "processor_architecture", "number_of_processors", "programdata"}
+                "os", "processor_architecture", "number_of_processors", "programdata", "programw6432",
+                "commonprogramfiles", "commonprogramfiles(x86)", "userdomain", "public",
+                "allusersprofile", "systemroot", "processor_identifier"}
         env = {k: v for k, v in os.environ.items() if k.lower() in keep}
-        pipe = asyncio.subprocess.PIPE
-        child = await asyncio.create_subprocess_exec(
-            str(exe), "-NoLogo", "-NoProfile", "-Command", "-",
-            stdin=pipe, stdout=pipe, stderr=pipe, env=env, cwd=doc.parent,
-            creationflags=0x08000000)  # CREATE_NO_WINDOW: never activate a console
+        # One authenticated Remote-SSH bootstrap in a dedicated, empty,
+        # loopback-only test job. The client supplies the complete script
+        # then closes stdin. Avoid Windows PowerShell line-by-line REPL
+        # semantics and remove the file as soon as the bootstrap exits.
         try:
-            await channel.redirect(stdin=child.stdin, stdout=child.stdout, stderr=child.stderr)
-            channel.exit(await child.wait())
+            raw = await asyncio.wait_for(channel.stdin.read(), 30)
+            if not 0 < len(raw) <= 1024 * 1024:
+                raise ValueError("Invalid bootstrap size")
+            text = raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
+        except (TimeoutError, ValueError):
+            event("invalid-input")
+            channel.exit(1)
+            return
+        event("input-eof")
+        home = Path(os.environ["USERPROFILE"])
+        # Use a local UTF-8 BOM for Windows PowerShell 5.1. Never write the
+        # bootstrap to the repository or a collected directory.
+        with tempfile.NamedTemporaryFile(mode="w", dir=root, suffix=".ps1",
+                                         encoding="utf-8-sig", newline="\r\n", delete=False) as out:
+            out.write(text.replace("\r\n", "\n").replace("\r", "\n") + "\n")
+            script = Path(out.name)
+        pipe = asyncio.subprocess.PIPE
+        try:
+            child = await asyncio.create_subprocess_exec(
+                str(exe), "-NoLogo", "-NoProfile", "-NonInteractive", "-File", str(script),
+                stdin=asyncio.subprocess.DEVNULL, stdout=pipe, stderr=pipe, env=env, cwd=home,
+                creationflags=0x08000000)
+        except Exception:
+            script.unlink(missing_ok=True)
+            raise
+        # Save only fixed diagnostic names, never commands, tokens or text.
+        observed = set()
+
+        def mark(name):
+            if name not in observed:
+                observed.add(name)
+                event(name)
+
+        async def deliver(src, dest, kind):
+            while data := await src.read(4096):
+                mark(kind)
+                if re.search(rb"listeningon==[^=\r\n]+==", data.lower()):
+                    mark("bound")
+                for name, pattern in [
+                    ("bootstrap", b": running"), ("download", b"download"),
+                    ("extract", b"extract"), ("listen", b"listeningon=="),
+                    ("installed", b"install"), ("failed", b"failed"),
+                    ("tls", b"secure channel"), ("parse-error", b"parsererror"),
+                    ("network-error", b"webexception"), ("missing", b"not recognized"),
+                    ("permission", b"access is denied"), ("not-found", b"cannot find"),
+                    ("policy", b"running scripts is disabled"), ("service", b"start-process"),
+                    ("null-value", b"null-valued"), ("parameter", b"parameterbinding"),
+                    ("invalid-operation", b"invalidoperation"), ("environment", b"env:"),
+                    ("application-error", b"applicationfailed"), ("invalid-path", b"pathnotfound"),
+                    ("connection-refused", b"connection refused"), ("I/O", b"ioexception"),
+                    ("unsupported", b"not supported"), ("bad-argument", b"invalidargument")]:
+                    if pattern in data.lower():
+                        mark(name)
+                dest.write(data)
+                await dest.drain()
+
+        tasks = [asyncio.create_task(coro) for coro in (
+            deliver(child.stdout, channel.stdout, "stdout"),
+            deliver(child.stderr, channel.stderr, "stderr"))]
+        try:
+            code = await child.wait()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            mark("exit-ok" if code == 0 else "exit-failed")
+            channel.exit(code)
         finally:
+            script.unlink(missing_ok=True)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             if child.returncode is None:
                 child.terminate()
                 await child.wait()

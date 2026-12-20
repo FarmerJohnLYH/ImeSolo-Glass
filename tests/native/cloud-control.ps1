@@ -13,6 +13,16 @@ if($state.stage -ne 'pass' -or !$state.setupPid -or !$state.registered -or !$sta
    $state.signature -ne 'Valid' -or $state.sha256 -ne '9ad30c26291b6b3fe2f1dbbf92af989378c5571fafd252ce5beff27e47f12038'){
     throw 'Need exact newly installed signed vendor'
 }
+# The maximized Pinyin fixture from vendor.ps1 can cover every subsequent
+# window once Windows' foreground timeout expires. Minimize only this known
+# synthetic document before opening any client or measuring focus.
+$fixture=@($state.frames | Where-Object label -eq 'committed' |
+    ForEach-Object {$_.windows} | Where-Object {$_.process -eq 'notepad' -and $_.cls -eq 'Notepad' -and $_.visible})
+if($fixture.Count -ne 1 -or (Get-Process -Id $fixture[0].pid).Path -ne "$env:windir\System32\notepad.exe"){
+    throw 'Cannot identify the temporary Pinyin editor'
+}
+[CloudProbe]::MinimizeFixture($fixture[0].hwnd,$fixture[0].pid)
+Start-Sleep -Milliseconds 480
 $report.signatures=@{}
 foreach($file in $expected.Keys){
     $sig=Get-AuthenticodeSignature -LiteralPath (Join-Path $HomeDir $file)
@@ -48,10 +58,25 @@ function Trial([string]$Kind) {
         $doc=Start-Process "$env:windir\System32\notepad.exe" -WindowStyle Maximized -PassThru
         Start-Sleep -Milliseconds 1900
         $doc.Refresh()
-        if([VendorProbe]::ForegroundPid() -ne $doc.Id -and [CloudProbe]::Owned($doc.Id,100,165)){
-            [VendorProbe]::Click(100,165,$false)
+        $item.docPid=$doc.Id
+        for($i=0;$i -lt 3;$i++){
+            $doc.Refresh()
+            [CloudProbe]::RaiseForSetup($doc.MainWindowHandle,$doc.Id)
+            Start-Sleep -Milliseconds 180
+            if([CloudProbe]::Owned($doc.Id,100,165)){
+                [VendorProbe]::Click(100,165,$false)
+                if([VendorProbe]::ForegroundPid() -eq $doc.Id){break}
+            }
         }
+        # No further targeting, focus changes or retries after this point.
+        $item.focusPidBefore=[VendorProbe]::ForegroundPid()
         $p.Attach($doc.MainWindowHandle,$doc.Id)
+        if($Kind -eq 'in-flight'){
+            $p.SetControl([Action]{
+                $null=Enable-NetFirewallRule -Name $rule -ErrorAction Stop
+                Confirm-Isolation
+            })
+        }
         $app=Start-Process $exe -WorkingDirectory $HomeDir -ArgumentList 'source=2' -PassThru
         $p.Play($Wav,$HomeDir,$app,$true)
         if([VendorProbe]::ForegroundPid() -ne $doc.Id){throw 'Editor lost foreground'}
@@ -87,9 +112,7 @@ $report.stage='program-control'
 $rule='ImeSolo-Cloud-Test-'+[guid]::NewGuid().ToString('N')
 $report.ruleRemoved=$false
 $report.ruleActive=$false
-try{
-    $null=New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Outbound -Action Block -Program $exe -Profile Any -Enabled True -ErrorAction Stop
-    Start-Sleep -Seconds 1
+function Confirm-Isolation {
     $active=Get-NetFirewallRule -Name $rule -PolicyStore ActiveStore -ErrorAction Stop
     $application=$active | Get-NetFirewallApplicationFilter -ErrorAction Stop
     if(!$active -or $active.Direction -ne 'Outbound' -or $active.Action -ne 'Block' -or
@@ -97,7 +120,21 @@ try{
        throw 'Program-only outbound isolation is not active'
     }
     $report.ruleActive=$true
-    Trial 'blocked'
+}
+try{
+    $initialState=if($InFlight){'False'}else{'True'}
+    $null=New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Outbound -Action Block -Program $exe -Profile Any -Enabled $initialState -ErrorAction Stop
+    Start-Sleep -Seconds 1
+    if($InFlight){
+        $report.inFlight=$true
+        if([string](Get-NetFirewallRule -Name $rule -PolicyStore ActiveStore -ErrorAction Stop).Enabled -ne 'False'){
+            throw 'Cannot arm program-level trial'
+        }
+        Trial 'in-flight'
+    }else{
+        Confirm-Isolation
+        Trial 'blocked'
+    }
 }finally{
     if(Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue){
         Remove-NetFirewallRule -Name $rule -ErrorAction Stop

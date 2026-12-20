@@ -104,6 +104,22 @@ public sealed class CloudProbe {
     static int Owner(IntPtr hw){int pid;GetWindowThreadProcessId(hw,out pid);return pid;}
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int cx,int cy,uint flags);
+    public static void MinimizeFixture(string id,int pid){
+        var handle=new IntPtr(Convert.ToInt64(id,16));
+        if(Owner(handle)==pid && IsWindowVisible(handle))ShowWindowAsync(handle,6);
+    }
+    public static void RaiseForSetup(IntPtr handle,int pid){
+        if(handle==IntPtr.Zero || Owner(handle)!=pid || !IsWindowVisible(handle))return;
+        SetWindowPos(handle,IntPtr.Zero,0,0,0,0,0x0043);
+        SetForegroundWindow(handle);
+    }
+    public static void RestoreSettings(string id,int pid){
+        var handle=new IntPtr(Convert.ToInt64(id,16));
+        RaiseForSetup(handle,pid);
+    }
     public static bool Owned(int pid,int x,int y){
         return Owner(GetAncestor(WindowFromPoint(((long)y<<32)|(uint)x),2))==pid;
     }
@@ -118,9 +134,13 @@ public sealed class CloudProbe {
         var gui=new Gui{cbSize=Marshal.SizeOf<Gui>()};
         return GetForegroundWindow()==note && GetGUIThreadInfo(GetWindowThreadProcessId(note,out pid),ref gui) && gui.focus==edit;
     }
-    public bool exactProcess;
+    private Action onCapture;
+    public int preBlockConnections, postBlockConnections, blockMs;
+    public bool exactProcess, blockedAtCapture;
+    public void SetControl(Action action){onCapture=action;}
     public int warmMic,postMic;
-    public int focusSamples,connectedDuringSpeech,activeAndConnected;
+    public int startupFocusInterruptions,focusSamples,connectedDuringSpeech,activeAndConnected;
+    bool preparing=true;
     public string[] texts {get{return updates.ToArray();}}
     private List<string> updates=new List<string>();
     IntPtr note,edit;
@@ -155,7 +175,10 @@ public sealed class CloudProbe {
     bool connectedNow;
     void Observe(string home,Process voice,bool online,Stopwatch clock){
         Require(!voice.HasExited,"Official client exited early");
-        focusSamples++;if(!Focused()){focusStable=false;throw new InvalidOperationException("Editor lost focus");}
+        focusSamples++;if(!Focused()){
+            if(preparing && GetForegroundWindow()==note)startupFocusInterruptions++;
+            else{focusStable=false;throw new InvalidOperationException("Editor lost focus");}
+        }
         IntPtr panel=Panel();
         if(panel!=IntPtr.Zero&&Owner(panel)==processId&&IsWindowVisible(panel))popupSamples++;
         connectedNow=Established(2)||Established(23);if(connectedNow)connectedSamples++;
@@ -176,7 +199,15 @@ public sealed class CloudProbe {
     public void Play(string wav,string home,Process voice,bool online){
         CableOnly();
         var src=ReadWave(wav);sourceSamples=src.Length;processId=voice.Id;
-        Require(string.Equals(voice.MainModule.FileName,Path.Combine(home,"iFlyVoice.exe"),StringComparison.OrdinalIgnoreCase),"Unexpected client");
+        var ready=Stopwatch.StartNew();
+        string actual=null;
+        while(ready.ElapsedMilliseconds<4200&&!voice.HasExited){
+            voice.Refresh();
+            try{actual=voice.MainModule?.FileName;}catch(System.ComponentModel.Win32Exception){}
+            if(string.Equals(actual,Path.Combine(home,"iFlyVoice.exe"),StringComparison.OrdinalIgnoreCase))break;
+            Thread.Sleep(20);
+        }
+        Require(!voice.HasExited&&string.Equals(actual,Path.Combine(home,"iFlyVoice.exe"),StringComparison.OrdinalIgnoreCase),"Unexpected client");
         exactProcess=true;
         var fmt=new Format{fmt=1,channels=1,rate=16000,bytes=32000,align=2,bits=16};
         var data=new short[src.Length+20000];
@@ -194,19 +225,35 @@ public sealed class CloudProbe {
             MM(waveInPrepareHeader(ih,ip,len));preparedIn=true;
             MM(waveOutPrepareHeader(oh,op,len));preparedOut=true;
             var timer=Stopwatch.StartNew();
+            int stable=0;
             while(timer.ElapsedMilliseconds<6500){
                 Observe(home,voice,online,timer);
+                stable=Focused()?stable+1:0;
                 if(MicActive(processId))warmMic++;
-                if(popupSamples>0&&speechLogic&&timer.ElapsedMilliseconds>=1400)break;
+                if(stable<4){Thread.Sleep(45);continue;}
+                if(onCapture!=null && popupSamples>0 && speechLogic && warmMic>0 &&
+                   connectedNow && MicActive(processId) && timer.ElapsedMilliseconds>=450){
+                    preBlockConnections=connectedSamples;
+                    var delay=Stopwatch.StartNew();
+                    onCapture();
+                    blockMs=(int)delay.ElapsedMilliseconds;
+                    blockedAtCapture=true;
+                    break;
+                }
+                if(onCapture==null&&popupSamples>0&&speechLogic&&timer.ElapsedMilliseconds>=1400)break;
                 Thread.Sleep(45);
             }
             Require(popupSamples>0&&speechLogic,"No official voice panel or speech module");
+            preparing=false;
+            Require(Focused()&&stable>=4,"Document did not stabilize before speech");
+            Require(onCapture==null || blockedAtCapture,"Could not arm the control on a live, connected voice microphone");
             Require(text.Length==0&&updates.Count==0,"Unexpected text before playback");
             MM(waveInAddBuffer(ih,ip,len));MM(waveInStart(ih));
             MM(waveOutWrite(oh,op,len));timer.Restart();
             int duration=data.Length/16;
             while(timer.ElapsedMilliseconds<duration+5500){
                 Observe(home,voice,online,timer);
+                if(blockedAtCapture&&connectedNow)postBlockConnections++;
                 if(timer.ElapsedMilliseconds<=500&&MicActive(processId))warmMic++;
                 if(timer.ElapsedMilliseconds>=duration-750&&MicActive(processId))postMic++;
                 if(timer.ElapsedMilliseconds>500&&timer.ElapsedMilliseconds<duration-750){

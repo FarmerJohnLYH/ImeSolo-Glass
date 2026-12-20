@@ -26,7 +26,8 @@ def check_page(folder, name, expected):
 
 
 def probe(p, kind):
-    blocked = kind == 'blocked'
+    inflight = kind == 'in-flight'
+    blocked = kind in ('blocked', 'in-flight')
     flags(p, 'networkStable played focusStable speechLogic')
     require(not p['error'] and p['localModules'] == [], 'probe error or known local engine seen')
     require(p['input'].startswith('CABLE Output') and p['output'].startswith('CABLE In') and
@@ -52,7 +53,16 @@ def probe(p, kind):
         else:
             require(p['texts'] and p['texts'][-1] == PHRASE, 'missing transcript trace')
     if blocked:
-        require(connected == 0 and p['text'] == '' and integer(p, 'firstTextMs') == -1, 'control produced text or TCP connection')
+        if inflight:
+            flags(p, 'blockedAtCapture')
+            prior = integer(p, 'preBlockConnections')
+            require(prior > 0 and integer(p, 'warmMic') > 0 and integer(p, 'blockMs') >= 0,
+                    'no prior capture with TCP')
+            require(prior + integer(p, 'postBlockConnections') == connected and speech == 0,
+                    'TCP observed after speech onset or missing samples')
+        else:
+            require(connected == 0, 'cold block with TCP connection')
+        require(p['text'] == '' and integer(p, 'firstTextMs') == -1, 'control produced text')
     else:
         require(0 < connected <= n and p['text'] == PHRASE and
                 500 <= integer(p, 'firstTextMs') <= 11000, 'TCP connection, text or time mismatch')
@@ -62,18 +72,30 @@ def probe(p, kind):
 
 def control(folder, record):
     require(record['stage'] == 'captured', 'control never completed')
-    flags(record, 'ruleActive ruleRemoved')
+    flags(record, 'ruleRemoved')
     for name in PROGRAMS:
-        require(record['signatures'][name] in ('Valid', 'NotSigned'), f'component signature error: {name}')
+        require(record['signatures'][name] == 'Valid', f'component signature error: {name}')
     require(record['labels']['off'] == record['labels']['reopen'] != record['labels']['before'],
             'setting was not persisted')
     check_page(folder, 'reopened', OFF)
     trials = record['trials']
-    require([t['kind'] for t in trials] == ['online', 'blocked', 'restored-network'], 'unexpected phase order')
+    # Startup never counts as a pass for document-focus testing. An interruption
+    # before playback and losses during playback have separate evidence.
+    if 'cold' in record:
+        for t in [record['cold'], *trials]:
+            p = t['probe']
+            if not t.get('complete') or p.get('startupFocusInterruptions'):
+                print(f"STARTUP {t['kind']} interruptions={p.get('startupFocusInterruptions', 'unknown')} "
+                      f"error={t.get('error', 'none')}")
+    middle = 'in-flight' if record.get('inFlight') is True else 'blocked'
+    require([t['kind'] for t in trials] == ['online', middle, 'restored-network'], 'unexpected phase order')
     for t in trials:
         require(t['complete'] is True and not t.get('error'), f"{t['kind']} incomplete: {t.get('error', '')}")
+        if 'docPid' in t:
+            require(integer(t, 'docPid') == integer(t, 'focusPidBefore') > 0, 'unexpected editor PID')
         print(probe(t['probe'], t['kind']))
         png(folder, 'cloud-' + t['kind'] + '-note')
+    flags(record, 'ruleActive')
     require(len({t['probe']['processId'] for t in trials}) == 3, 'fresh processes not proved')
     require(record.get('restoreRequested') is True and not record.get('restoreError'), 'offline setting not restored')
     check_page(folder, 'restored', DEFAULT)

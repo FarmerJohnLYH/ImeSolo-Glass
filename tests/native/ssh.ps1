@@ -75,6 +75,44 @@ try {
     $py="$root/venv/Scripts/python.exe"
     & $py -m pip install --disable-pip-version-check '--only-binary=:all:' --no-cache-dir 'asyncssh==2.24.2'
     if ($LASTEXITCODE) {throw 'Failed to stage isolated SSH endpoint dependency'}
+    if (Test-Path "$env:USERPROFILE/.vscode-server") {throw 'Existing VS Code Server left untouched'}
+    # A fresh, disposable Windows target uses the official classic server for
+    # this exact editor build. Stage the archive via native curl so the SSH
+    # PowerShell bootstrap need not download it using legacy WebClient.
+    # Current archive builds keep resources in a versioned subdirectory,
+    # so prefer the commit reported by this same signed editor's CLI.
+    $version=@(& $cli --user-data-dir $profileDir --extensions-dir $extensions --version)
+    $commit=(@($version | ForEach-Object {$_.Trim()} | Where-Object {$_ -match '^[0-9a-f]{40}$'}))[0]
+    $report.commitSource='code --version'
+    if(!$commit){
+        $editorDir=Split-Path $editor
+        $products=@(Get-ChildItem -LiteralPath $editorDir -Depth 3 -Recurse -File -Filter product.json | Where-Object {
+            $_.DirectoryName.Replace('\','/').EndsWith('/resources/app')
+        })
+        if($products.Count -ne 1){throw 'Editor product manifest missing or ambiguous'}
+        $commit=(Get-Content -Raw -LiteralPath $products[0].FullName | ConvertFrom-Json -AsHashtable).commit
+        $report.commitSource='resources/app/product.json'
+    }
+    if(!$commit -or $commit -notmatch '^[0-9a-f]{40}$'){throw 'Editor build commit missing'}
+    $report.commit=$commit
+    $report.stage='server-download'
+    $base="$env:USERPROFILE/.vscode-server/bin/$commit"
+    $serverZip="$root/server.zip"
+    Fetch "https://update.code.visualstudio.com/commit:$commit/server-win32-x64/stable" $serverZip
+    $report.serverArchiveSHA256=(Get-FileHash $serverZip).Hash
+    $null=New-Item -Type Directory -Path "$root/expanded" -Force
+    tar.exe -xf $serverZip -C "$root/expanded"
+    if ($LASTEXITCODE) {throw 'VS Code Server extraction failed'}
+    $modules=@(Get-ChildItem "$root/expanded" -Filter 'node.exe' -File -Recurse | Where-Object {Test-Path "$($_.DirectoryName)/out/server-main.js"})
+    if($modules.Count -ne 1){throw 'Unexpected server archive structure'}
+    $serverDir=$modules[0].DirectoryName
+    $manifest=Get-Content -Raw "$serverDir/product.json" | ConvertFrom-Json -AsHashtable
+    if($manifest.commit -ne $commit){throw 'Server and editor build differ'}
+    $null=New-Item -ItemType Directory -Force -Path (Split-Path $base)
+    Move-Item -LiteralPath $serverDir -Destination $base
+    $report.serverPrepared=(Test-Path "$base/node.exe") -and (Test-Path "$base/out/server-main.js")
+    if (!$report.serverPrepared) {throw 'Server binary or bootstrap script absent after staging'}
+    $report.stage='endpoint'
     $server=Start-Process $py -ArgumentList ('-B "{0}/ssh-fixture.py" "{1}" "{2}"' -f $PSScriptRoot,$root,$doc) -PassThru -WindowStyle Hidden -RedirectStandardError "$root/endpoint.log"
     for ($i=0; $i -lt 160 -and !(Test-Path "$root/ready") -and !$server.HasExited; $i++) {Start-Sleep -Milliseconds 100}
     if (!(Test-Path "$root/ready")) {throw 'SSH test endpoint not ready'}
@@ -96,7 +134,7 @@ try {
         'remote.SSH.path'=(Resolve-Path $ssh).Path;'remote.SSH.configFile'=(Resolve-Path $config).Path;
         'remote.SSH.remotePlatform'=@{imeqa='windows'};'remote.SSH.localServerDownload'='never';
         'remote.SSH.useLocalServer'=$false;'remote.SSH.showLoginTerminal'=$false;
-        'remote.SSH.serverInstallPath'=@{imeqa=(Join-Path $root 'vscode-server')};
+        'remote.SSH.useExecServer'=$false;
         'remote.SSH.connectTimeout'=60
     }
     $cfg | ConvertTo-Json -Depth 6 | Set-Content "$profileDir/User/settings.json" -Encoding utf8NoBOM
@@ -119,7 +157,7 @@ try {
     $arg='--user-data-dir "{0}" --extensions-dir "{1}" --new-window --disable-gpu --skip-welcome --skip-release-notes --file-uri "{2}"' -f $profileDir,$extensions,$uri
     $ide=Start-Process $editor -ArgumentList $arg -PassThru
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $until=[datetime]::UtcNow.AddSeconds(180)
+    $until=[datetime]::UtcNow.AddSeconds(125)
     $report.startupScreenshot=$false
     do {
         Start-Sleep -Milliseconds 500
@@ -157,6 +195,9 @@ try {
     if ($report.stage -in 'connect','dictation','readback') {& "$PSScriptRoot/snapshot.ps1" $label}
 } finally {
     $report.active=@(Read-Observer)
+    if ($report.serverPrepared) {
+        $report.serverLogCount=@(Get-ChildItem "$env:USERPROFILE/.vscode-server" -Filter '*.log' -Force -File -Recurse -ErrorAction Ignore).Count
+    }
     if (Test-Path "$log.status") {
         $report.uiSignals=@(Get-Content "$log.status" | Where-Object {$_ -match '^[a-z-]+$'} | Select-Object -Unique)
     }
@@ -183,9 +224,11 @@ try {
             activate='[Aa]ctivating extension.+failed'
         }
         $report.logSignals=@()
-        foreach ($f in (Get-ChildItem "$profileDir/logs" -Recurse -File | Where-Object { $_.Extension -in ".log",".txt" })) {
+        $report.logsRead=0
+        foreach ($f in (Get-ChildItem "$profileDir/logs","$env:USERPROFILE/.vscode-server" -Recurse -File -Force -ErrorAction Ignore | Where-Object { $_.Extension -in ".log",".txt" })) {
             try {
                 $body=[IO.File]::ReadAllText($f.FullName)
+                $report.logsRead++
                 foreach ($signal in $patterns.Keys) {
                     if ($body -match $patterns[$signal] -and $signal -notin $report.logSignals) {
                         $report.logSignals+=$signal

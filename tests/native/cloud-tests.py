@@ -42,6 +42,15 @@ class Verify(unittest.TestCase):
         self.reject(dict(activeSamples=0, text=v.PHRASE, texts=['有输出'], firstTextMs=4321,
                          connectedSamples=10, localModules=['msc.dll'], activeAndConnected=11), blocked=True)
 
+    def test_in_flight(self):
+        p = dict(sample(True), connectedSamples=8, preBlockConnections=7,
+                 postBlockConnections=1, warmMic=3, blockedAtCapture=True, blockMs=210)
+        self.assertTrue(v.probe(p, 'in-flight'))
+        for key, value in dict(preBlockConnections=0, warmMic=0, blockedAtCapture=False,
+                               connectedDuringSpeech=1, postBlockConnections=0, activeSamples=0).items():
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                v.probe(dict(p, **{key: value}), 'in-flight')
+
     def test_controls(self):
         r = dict(stage='captured', ruleActive=True, ruleRemoved=True,
                  signatures={k: 'Valid' for k in v.PROGRAMS}, restoreRequested=True,
