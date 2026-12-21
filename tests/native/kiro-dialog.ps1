@@ -12,7 +12,23 @@ if(!$cmd.Contains('vscode-remote://kiro-ssh+config-696d657161/home/imeqa/fixture
    !$cmd.Contains("$Root\profile") -or $config -notmatch '(?m)^Host imeqa\s*$' -or
    $config -notmatch '(?m)^  HostName 127\.0\.0\.1\s*$' -or
    $config -notmatch '(?m)^  StrictHostKeyChecking yes\s*$'){throw 'Unexpected test host or profile'}
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+if($cmd -notmatch '/home/imeqa/fixture/([a-f0-9]{32}\.txt)'){throw 'Unexpected fixture name'}
+$leaf=$Matches[1]
+$before=& "$env:WINDIR\System32\OpenSSH\ssh.exe" -nT -F "$Root\config" -o StrictHostKeyChecking=yes imeqa "base64 -w0 /home/imeqa/fixture/$leaf"
+if($LASTEXITCODE -or $before -cne 'QUI='){throw 'Host or document changed'}
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class KiroDialog {
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+    public static bool Front(int id,int handle) {
+        IntPtr w=GetForegroundWindow();int owner;
+        return w!=IntPtr.Zero && w==(IntPtr)handle && GetWindowThreadProcessId(w,out owner)!=0 && owner==id;
+    }
+}
+'@
 $auto=[Windows.Automation.AutomationElement]
 $scope=[Windows.Automation.TreeScope]
 $controls=[Windows.Automation.Condition]::TrueCondition
@@ -27,15 +43,19 @@ for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
     try {
         foreach($win in $auto::RootElement.FindAll($scope::Children,$owner)){
             $nodes=$win.FindAll($scope::Descendants,$controls)
-            $trust=$null; $keyPrompt=$false; $hostPrompt=$false
+            $trust=$null; $keyPrompt=$false; $hostPrompt=$false; $fixture=$false; $blocked=$false
             foreach($node in $nodes){
                 $item=$node.Current
                 $label=([string]$item.Name).Trim()
-                if($label -match '\bimeqa\b|127\.0\.0\.1'){Note 'fixture-name'}
-                if($label -match 'Sign in with|Sign in to Kiro|AWS Builder ID'){Note 'login-offered'}
+                if($label -match '\bimeqa\b|127\.0\.0\.1'){$fixture=$true;Note 'fixture-name'}
+                if($label -match 'Sign in with|Sign in to Kiro|AWS Builder ID'){$blocked=$true; Note 'login-offered'}
                 if($label -match 'host key|fingerprint'){$keyPrompt=$true;Note 'host-key-message'}
-                if($label -match 'Trust.+Connect|Trust this remote host'){$hostPrompt=$true;Note 'host-trust'}
+                if($label -match 'Trust.+Connect|Trust this remote host|Do you trust the remote host'){$hostPrompt=$true;Note 'host-trust'}
                 if($label -match 'Could not connect|Failed to connect|Unable to connect'){Note 'connection-error'}
+                if($label -match 'Always trust this remote host' -and $item.ControlType -eq [Windows.Automation.ControlType]::CheckBox){
+                    $toggle=$node.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+                    if($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off){$blocked=$true;Note 'persist-blocked'}
+                }
                 if($item.ControlType -ne [Windows.Automation.ControlType]::Button){continue}
                 $caption=($label -replace '\s+&{1,2}\s+',' and ' -replace '&','' -replace '\s+',' ').Trim()
                 if($caption -match 'Trust|Connect'){Note 'connection-button'}
@@ -46,10 +66,21 @@ for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
                     $trust=$node
                 }
             }
-            if($hostPrompt -and !$keyPrompt -and $null -ne $trust -and !$known['trusted-test-host']) {
-                $action=$trust.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
-                $action.Invoke()
-                Note 'trusted-test-host'
+            if($hostPrompt -and $fixture -and !$keyPrompt -and !$blocked -and !$known['trust-attempt']){
+                $hwnd=$win.Current.NativeWindowHandle
+                if(![KiroDialog]::Front($KiroId,$hwnd)){Note 'trust-not-front';continue}
+                if((Get-Process -Id $KiroId).Path -ne "$Root\Kiro\Kiro.exe"){throw 'Wrong foreground executable'}
+                # The native dialog sometimes exposes text but no Button to UIA.
+                # Send at most one Enter while the pinned host prompt is foreground.
+                Note 'trust-attempt'
+                if($null -ne $trust){
+                    $action=$trust.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+                    $action.Invoke()
+                    Note 'trusted-test-host'
+                }elseif([KiroDialog]::Front($KiroId,$hwnd)){
+                    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                    Note 'trust-enter'
+                }
             }
         }
     } catch {Note 'tree-changed'}
