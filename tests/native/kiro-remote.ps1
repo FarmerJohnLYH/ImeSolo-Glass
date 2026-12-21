@@ -101,7 +101,7 @@ Host imeqa
     $ide=Start-Process $editor -ArgumentList $arg -PassThru
     $watch=Start-Process powershell.exe -ArgumentList ('-NoProfile -NonInteractive -File "{0}\kiro-dialog.ps1" -KiroId {1} -Root "{2}" -Alias imeqa' -f $PSScriptRoot,$ide.Id,$root) -PassThru -WindowStyle Hidden
     if(!('DictationDesktop' -as [type])){Add-Type -Path "$PSScriptRoot/Desktop.cs"}
-    $deadline=[datetime]::UtcNow.AddSeconds(175)
+    $deadline=[datetime]::UtcNow.AddSeconds(120)
     do {
         Start-Sleep -Milliseconds 600
         $last=Read-Probe | Select-Object -Last 1

@@ -23,6 +23,19 @@ using System.Runtime.InteropServices;
 public static class KiroDialog {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr w);
+    public static string ActivateTest(int id,int handle) {
+        int pid;
+        var w=new IntPtr(handle);
+        if(handle==0 || GetWindowThreadProcessId(w,out pid)==0 || pid!=id)return "other-process";
+        if(!IsWindowVisible(w))return "not-visible";
+        if(!IsWindowEnabled(w))return "owner-disabled";
+        var fg=GetForegroundWindow();
+        if(GetWindowThreadProcessId(fg,out pid)!=0 && pid==id && fg!=w)return "other-kiro-window";
+        return SetForegroundWindow(w)?"activated-fixture":"activation-denied";
+    }
     public static bool Front(int id,int handle) {
         IntPtr w=GetForegroundWindow();int owner;
         return w!=IntPtr.Zero && w==(IntPtr)handle && GetWindowThreadProcessId(w,out owner)!=0 && owner==id;
@@ -56,6 +69,10 @@ for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
                     $toggle=$node.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
                     if($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off){$blocked=$true;Note 'persist-blocked'}
                 }
+                if($label -match '^Trust and Connect$' -and $item.IsEnabled -and !$item.IsOffscreen){
+                    Note 'trust-label'
+                    if($node.GetCurrentPropertyValue($auto::IsInvokePatternAvailableProperty)){$trust=$node}
+                }
                 if($item.ControlType -ne [Windows.Automation.ControlType]::Button){continue}
                 $caption=($label -replace '\s+&{1,2}\s+',' and ' -replace '&','' -replace '\s+',' ').Trim()
                 if($caption -match 'Trust|Connect'){Note 'connection-button'}
@@ -68,7 +85,18 @@ for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
             }
             if($hostPrompt -and $fixture -and !$keyPrompt -and !$blocked -and !$known['trust-attempt']){
                 $hwnd=$win.Current.NativeWindowHandle
-                if(![KiroDialog]::Front($KiroId,$hwnd)){Note 'trust-not-front';continue}
+                if(![KiroDialog]::Front($KiroId,$hwnd)){
+                    Note 'trust-not-front'
+                    if(!$known['tried-activate']){
+                        Note 'tried-activate'
+                        $state=[KiroDialog]::ActivateTest($KiroId,$hwnd)
+                        Note $state
+                        if($state -eq 'activation-denied'){
+                            $null=(New-Object -ComObject WScript.Shell).AppActivate([int]$KiroId)
+                        }
+                    }
+                    continue
+                }
                 if((Get-Process -Id $KiroId).Path -ne "$Root\Kiro\Kiro.exe"){throw 'Wrong foreground executable'}
                 # The native dialog sometimes exposes text but no Button to UIA.
                 # Send at most one Enter while the pinned host prompt is foreground.
