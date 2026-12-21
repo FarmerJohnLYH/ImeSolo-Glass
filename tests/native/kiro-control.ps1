@@ -73,16 +73,22 @@ Host imeqa imeqa-sink
     # One-purpose test profile. A real shortcut opens the terminal. There is
     # no extension, shell input API or programmatic text entry in this test.
     $null=New-Item -ItemType Directory "$profileDir\User",$ext -Force
-    $profileName='ImeSolo SSH fixture'
-    $profiles=@{}
-    $profiles[$profileName]=@{path=$ssh;args=@('-tt','-F',$conf,'imeqa-sink')}
+    # The sole user build task launches OpenSSH directly in a focused terminal.
+    # No workspace task, autorun, account or trust change. A prompt stops the test.
+    $task=@{
+        label='ImeSolo SSH fixture'; type='process'; command=$ssh
+        args=@('-tt','-F',$conf,'imeqa-sink'); options=@{cwd=$root}
+        group=@{kind='build';isDefault=$true}; problemMatcher=@()
+        presentation=@{reveal='always';focus=$true;panel='dedicated';echo=$false;showReuseMessage=$false}
+    }
+    @{version='2.0.0';tasks=@($task)} | ConvertTo-Json -Depth 8 |
+        Set-Content "$profileDir\User\tasks.json" -Encoding utf8NoBOM
     @{'security.allowedUNCHosts'=@('wsl$');'window.title'='${activeEditorShort} - Kiro';
       'workbench.startupEditor'='none';'files.autoSave'='afterDelay';'files.autoSaveDelay'=100;
       'files.insertFinalNewline'=$false;'editor.formatOnSave'=$false;'git.enabled'=$false;
       'update.mode'='none';'telemetry.telemetryLevel'='off';
       'terminal.integrated.cwd'=$root;'terminal.integrated.enablePersistentSessions'=$false;
-      'terminal.integrated.shellIntegration.enabled'=$false;'terminal.integrated.profiles.windows'=$profiles;
-      'terminal.integrated.defaultProfile.windows'=$profileName} |
+      'terminal.integrated.shellIntegration.enabled'=$false} |
           ConvertTo-Json -Depth 8 | Set-Content "$profileDir\User\settings.json" -Encoding utf8NoBOM
     Progress-Stage 'open-unc'
     $arg='--user-data-dir "{0}" --extensions-dir "{1}" --new-window --disable-extensions --disable-gpu --skip-welcome --skip-release-notes "{2}"' -f $profileDir,$ext,"$linux\$name"
@@ -113,22 +119,21 @@ Host imeqa imeqa-sink
     $report.remoteConfirmed=($report.after -ceq ('A'+$report.expected+'7B')) -and ($report.after -ceq $report.file.actual)
     $report.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $root
     Progress-Stage 'terminal'
-    # Use the physical Ctrl+Shift+backtick built-in shortcut. Sending text via
-    # SendKeys can use a different key for backtick in a non-US input method.
+    # Invoke Kiro's Run Build Task once. No subsequent Enter or dialog clicks.
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class KiroTerminalChord {
     [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
-    public static void Open(bool create) {
+    public static void Build() {
         keybd_event(0xa2,0x1d,0,UIntPtr.Zero);
-        if (create) keybd_event(0xa0,0x2a,0,UIntPtr.Zero);
+        keybd_event(0xa0,0x2a,0,UIntPtr.Zero);
         try {
-            keybd_event(0xc0,0x29,0,UIntPtr.Zero);
+            keybd_event(0x42,0x30,0,UIntPtr.Zero);
             System.Threading.Thread.Sleep(45);
         } finally {
-            keybd_event(0xc0,0x29,2,UIntPtr.Zero);
-            if (create) keybd_event(0xa0,0x2a,2,UIntPtr.Zero);
+            keybd_event(0x42,0x30,2,UIntPtr.Zero);
+            keybd_event(0xa0,0x2a,2,UIntPtr.Zero);
             keybd_event(0xa2,0x1d,2,UIntPtr.Zero);
         }
     }
@@ -137,25 +142,25 @@ public static class KiroTerminalChord {
     if((Test-Path "$linux\terminal.txt") -or ![DictationDesktop]::ForegroundIs($editor,$name)){
         throw 'Stale terminal sink or wrong Kiro editor'
     }
-    foreach($create in $true,$false){
-        if(![DictationDesktop]::ForegroundIs($editor,$name)){throw 'Wrong Kiro foreground before terminal shortcut'}
-        $report.terminalShortcut=if($create){'Ctrl+Shift+backtick'}else{'Ctrl+backtick'}
-        [KiroTerminalChord]::Open($create)
-        $deadline=[datetime]::UtcNow.AddSeconds(14)
-        while(!(Test-Path "$linux\terminal.txt") -and [datetime]::UtcNow -lt $deadline){
-            Start-Sleep -Milliseconds 350
-        }
-        $report.terminalSSHProcess=[bool](Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" |
-            Where-Object {$_.CommandLine -like "*$conf*" -and $_.CommandLine -like '*imeqa-sink*'})
-        if($report.terminalSSHProcess -or (Test-Path "$linux\terminal.txt")){break}
+    $report.terminalShortcut='Ctrl+Shift+B'
+    $report.terminalLaunch='Kiro user build task (process)'
+    [KiroTerminalChord]::Build()
+    $deadline=[datetime]::UtcNow.AddSeconds(24)
+    while(!(Test-Path "$linux\terminal.txt") -and [datetime]::UtcNow -lt $deadline){
+        Start-Sleep -Milliseconds 350
     }
+    $children=@(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" |
+        Where-Object {$_.ExecutablePath -eq $ssh -and $_.CommandLine -like "*$conf*" -and $_.CommandLine -like '*imeqa-sink*'})
+    $report.terminalSSHProcess=($children.Count -eq 1)
     if(!(Test-Path "$linux\terminal.txt")){throw 'OpenSSH terminal sink missing'}
+    if(!$report.terminalSSHProcess){throw 'Expected one live OpenSSH terminal task'}
     Start-Sleep 1
     $report.terminal=Invoke-KiroTerminal $null $editor $name $app $wav "$linux\terminal.txt" -Offline
     $report.terminalSSH=Read-KiroRemote 'terminal.txt'
     $report.terminalConfirmed=($report.terminalSSH -ceq ('4'+$report.expected+'7')) -and
         ($report.terminal.actual -ceq $report.terminalSSH)
-    $report.pass=$report.file.pass -and $report.remoteConfirmed -and $report.terminal.pass -and $report.terminalConfirmed
+    $report.documentStable=(Read-KiroRemote $name) -ceq $report.after
+    $report.pass=$report.file.pass -and $report.remoteConfirmed -and $report.terminal.pass -and $report.terminalConfirmed -and $report.documentStable
     Progress-Stage 'complete'
 } catch {
     $report.error=$_.Exception.GetBaseException().Message
