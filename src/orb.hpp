@@ -4,6 +4,7 @@
 #include "ifly.hpp"
 #include "local_icons.hpp"
 #include "native_mic.hpp"
+#include "window_clip.hpp"
 #include <atomic>
 #include <imm.h>
 #include <shellapi.h>
@@ -77,38 +78,7 @@ class StatusOrb {
         DWORD p=0;
         return bar&&GetWindowThreadProcessId(bar,&p)&&p==pid;
     }
-    struct Clip {
-        HWND window{};
-        DWORD owner{};
-        HRGN saved{};
-        void release(){
-            if(!window)return;
-            DWORD p=0;
-            if(!GetWindowThreadProcessId(window,&p)||p!=owner||!SetWindowRgn(window,saved,TRUE)){
-                if(saved)DeleteObject(saved);
-            }
-            window=nullptr;saved=nullptr;
-        }
-        bool apply(HWND w,DWORD expected){
-            if(w!=window)release();
-            if(!w)return true;
-            RECT box{};
-            if(window&&GetWindowRgnBox(w,&box)==NULLREGION)return true;
-            DWORD p=0;
-            if(!GetWindowThreadProcessId(w,&p)||p!=expected)return false;
-            HRGN prior=CreateRectRgn(0,0,1,1);
-            if(!prior)return false;
-            if(GetWindowRgn(w,prior)<=NULLREGION){DeleteObject(prior);prior=nullptr;}
-            HRGN empty=CreateRectRgn(0,0,0,0);
-            if(!empty||!SetWindowRgn(w,empty,TRUE)){
-                if(empty)DeleteObject(empty);
-                if(prior)DeleteObject(prior);
-                return false;
-            }
-            if(saved)DeleteObject(saved);
-            saved=prior;window=w;owner=expected;return true;
-        }
-    } mainClip,artClip;
+    WindowClip mainClip,artClip;
     // The transparent skin uses a separate untitled top-level surface exactly
     // covering StatusView. Leave candidates, tooltips and other processes alone.
     HWND artwork(const RECT& target){

@@ -1,7 +1,7 @@
 #pragma once
 #include "runtime.hpp"
 #include "input.hpp"
-#include <shellapi.h>
+#include "window_clip.hpp"
 
 // Query the two process tokens without changing privileges or sending test keys.
 namespace privilege {
@@ -34,52 +34,50 @@ class NativeVoice {
     DWORD pid{};
     HANDLE process{};
     HWND panel{};
-    HRGN original{};
-    bool clipped=false;
+    WindowClip frame,art;
     HWINEVENTHOOK hook{};
     static inline NativeVoice* current{};
-    ULONGLONG started=0,stopping=0;
+    ULONGLONG started=0,stopping=0,hidden=0;
     HWND foreground{};
     static void CALLBACK onShow(HWINEVENTHOOK h,DWORD,HWND w,LONG id,LONG,DWORD,DWORD){
-        if(current&&current->hook==h&&id==OBJID_WINDOW&&w)current->attach(w);
+        if(current&&current->hook==h&&id==OBJID_WINDOW&&w)current->observe(w);
     }
     bool owned(HWND w)const{
         DWORD p=0;
         return w&&pid&&GetWindowThreadProcessId(w,&p)&&p==pid;
     }
-    void reveal(){
-        if(clipped&&owned(panel)&&SetWindowRgn(panel,original,TRUE))original=nullptr;
-        if(original)DeleteObject(original);
-        original=nullptr;clipped=false;
-    }
-    void attach(HWND w){
-        if(!owned(w))return;
+    void observe(HWND w){
+        if(!owned(w)||GetAncestor(w,GA_ROOT)!=w)return;
         wchar_t cls[64]{},title[80]{};
         GetClassNameW(w,cls,64);GetWindowTextW(w,title,80);
-        if(wcscmp(cls,L"BaseGui")||wcscmp(title,L"语音悬浮窗"))return;
-        if(panel!=w){reveal();panel=w;}
-        RECT rc{};
-        if(clipped&&GetWindowRgnBox(w,&rc)==NULLREGION)return;
-        HRGN old=CreateRectRgn(0,0,1,1);
-        if(!old)return;
-        if(GetWindowRgn(w,old)<=NULLREGION){DeleteObject(old);old=nullptr;}
-        HRGN empty=CreateRectRgn(0,0,0,0);
-        if(!empty||!SetWindowRgn(w,empty,TRUE)){
-            if(old)DeleteObject(old);
-            if(empty)DeleteObject(empty);
-            return;
+        if(wcscmp(cls,L"BaseGui"))return;
+        if(!wcscmp(title,L"语音悬浮窗")){
+            if(panel!=w){
+                art.release();frame.release();panel=w;
+                if(stopping)PostMessageW(panel,WM_CLOSE,0,0);
+            }
+            frame.apply(panel,pid);
         }
-        if(original)DeleteObject(original);
-        original=old;clipped=true;
-        if(stopping)PostMessageW(panel,WM_CLOSE,0,0);
+        if(!owned(panel))return;
+        RECT r{},other{};
+        if(!GetWindowRect(panel,&r)||IsRectEmpty(&r))return;
+        // iFlyVoice draws into a separate surface with exactly the frame's bounds.
+        auto matches=[&](HWND candidate){
+            return candidate!=panel&&owned(candidate)&&GetWindowRect(candidate,&other)&&EqualRect(&r,&other);
+        };
+        if(matches(art.window)){art.apply(art.window,pid);return;}
+        HWND child=nullptr;
+        while((child=FindWindowExW(nullptr,child,L"BaseGui",nullptr))){
+            if(matches(child)){art.apply(child,pid);break;}
+        }
     }
     void clear(){
         if(current==this)current=nullptr;
         if(hook)UnhookWinEvent(hook);
         hook=nullptr;
-        reveal();
+        art.release();frame.release();
         if(process)CloseHandle(process);
-        process=nullptr;panel=nullptr;pid=0;stopping=started=0;
+        process=nullptr;panel=nullptr;pid=0;hidden=stopping=started=0;
     }
 public:
     static constexpr UINT_PTR timer=41;
@@ -95,14 +93,15 @@ public:
         auto cmd=L"\""+file+L"\" source=2";
         foreground=GetForegroundWindow();
         if(!SetTimer(host,timer,30,nullptr))return L"无法启动语音状态监测";
-        STARTUPINFOW si{};si.cb=sizeof si;PROCESS_INFORMATION pi{};
+        STARTUPINFOW si{};si.cb=sizeof si;si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_SHOWNOACTIVATE;
+        PROCESS_INFORMATION pi{};
         if(!CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){
             KillTimer(host,timer);
             return L"无法启动讯飞原版语音";
         }
         CloseHandle(pi.hThread);process=pi.hProcess;pid=pi.dwProcessId;
         started=GetTickCount64();current=this;
-        hook=SetWinEventHook(EVENT_OBJECT_SHOW,EVENT_OBJECT_SHOW,nullptr,onShow,pid,0,WINEVENT_OUTOFCONTEXT);
+        hook=SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_SHOW,nullptr,onShow,pid,0,WINEVENT_OUTOFCONTEXT);
         return nullptr;
     }
     void stop(){
@@ -117,13 +116,15 @@ public:
             bool seen=panel!=nullptr;clear();
             return seen?nullptr:L"原版语音未启动，请检查讯飞设置";
         }
-        if(!owned(panel))attach(FindWindowW(L"BaseGui",L"语音悬浮窗"));
-        else if(IsWindowVisible(panel))attach(panel);
+        if(!owned(panel))observe(FindWindowW(L"BaseGui",L"语音悬浮窗"));
+        else if(IsWindowVisible(panel))observe(panel);
         if(owned(panel)&&IsWindowVisible(panel)){
-            if(now-started>1000)SetTimer(host,timer,130,nullptr);
+            hidden=0;
+            if(now-started>1300)SetTimer(host,timer,130,nullptr);
             if(GetForegroundWindow()!=foreground)stop();
         }else if(panel&&now-started>850){
-            clear();return nullptr;
+            if(!hidden)hidden=now;
+            if(now-hidden>=700){clear();return nullptr;}
         }
         if((stopping&&now-stopping>3200)||(!panel&&now-started>9000)){
             clear();return L"请在讯飞原版窗口检查语音状态";

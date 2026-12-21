@@ -60,6 +60,10 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:USE_VENDOR='1'
 }
 
+if($Suite -in 'voice','kiro'){
+    try { & "$PSScriptRoot/voice-streaming.ps1" }
+    catch {Write-Warning "Streaming setting not confirmed: $($_.Exception.Message)"}
+}
 switch($Suite){
     'voice'     { & "$PSScriptRoot/voice-shell.ps1"; return }
     'levels'    { & "$PSScriptRoot/levels.ps1"; return }

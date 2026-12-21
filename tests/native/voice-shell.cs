@@ -35,7 +35,28 @@ public sealed partial class VoiceShellProbe {
     public int samples,unmasked,unmaskedDuringAudio,masked,hudSamples,maskedWithHud,hudWhilePlaying;
     public int focusLost,foregroundLost,menuOpened,pointerMoved,readTimeouts;
     public bool panelVisible,hudVisible,mic,caretExact,partialPrefix;
-    public string beforeStop,expected="A立法机关采纳了第二种意见。B";
+    public string beforeStop,expected="A立法机关采纳了第二种意见。立法机关采纳了第二种意见。B";
+    public long firstPrefixMs=-1,firstBothMasked=-1;
+    public string firstPrefix;
+    public int playSamples,bothMaskedDuringAudio,artSeen,artUnmasked,artUnmaskedDuringAudio,missingPairDuringAudio;
+    public static int Region(string hex){
+        return GetWindowRgnBox(new IntPtr(Convert.ToInt64(hex,16)),out Rect ignored);
+    }
+    // The untitled art surface is a separate visible BaseGui in the same process.
+    // Check every matching surface and fail closed for missing or ambiguous pairs.
+    int ArtRegion(IntPtr panel,int owner,Rect win){
+        int matches=0,region=-1;
+        IntPtr w=IntPtr.Zero;
+        while((w=FindWindowEx(IntPtr.Zero,w,"BaseGui",null))!=IntPtr.Zero){
+            if(w==panel||Owner(w)!=owner||!IsWindowVisible(w))continue;
+            if(!GetWindowRect(w,out Rect other)||other.x!=win.x||other.y!=win.y||other.r!=win.r||other.b!=win.b)continue;
+            matches++;
+            region=GetWindowRgnBox(w,out Rect box);
+            artSeen++;
+            if(region!=1){artUnmasked++;if(phase=="play")artUnmaskedDuringAudio++;}
+        }
+        return matches==1 ? region : matches==0 ? -1 : -2;
+    }
     public void Open(IntPtr frame,int editorId,int appId,string exe) {
         note=frame;edit=FindWindowEx(frame,IntPtr.Zero,"Edit",null);
         Require(edit!=IntPtr.Zero&&Owner(note)==editorId&&Owner(edit)==editorId&&Focused(),"Expected focused classic test editor");
@@ -100,6 +121,13 @@ public sealed partial class VoiceShellProbe {
         hudVisible=IsWindowVisible(tray)&&Owner(tray)==shellId;
         bool compact=hudVisible&&(GetWindowLongW(tray,-20)&0x08000000)!=0&&
             Math.Abs((hud.b-hud.y)*96-54*GetDpiForWindow(tray))<96;
+        int art=panelVisible?ArtRegion(panel,owner,win):-1;
+        if(panelVisible&&region==1&&art==1&&firstBothMasked<0)firstBothMasked=now;
+        if(phase=="play"){
+            playSamples++;
+            if(!panelVisible||art<0)missingPairDuringAudio++;
+            if(panelVisible&&region==1&&art==1)bothMaskedDuringAudio++;
+        }
         if(panelVisible){
             if(firstPanel<0)firstPanel=now;
             if(region==1){
@@ -119,11 +147,14 @@ public sealed partial class VoiceShellProbe {
                 text=currentText;updates.Add(text);Log("text="+text);
                 if(text!="AB"&&firstTextMs<0)firstTextMs=(int)now;
                 if(phase=="play"&&text.Length>2&&text.Length<expected.Length&&text.EndsWith("B")&&
-                    expected.StartsWith(text.Substring(0,text.Length-1),StringComparison.Ordinal))partialPrefix=true;
+                    expected.StartsWith(text.Substring(0,text.Length-1),StringComparison.Ordinal)){
+                    if(!partialPrefix){firstPrefix=text;firstPrefixMs=now-audioStart;}
+                    partialPrefix=true;
+                }
             }
         }
         string status="pid="+owner+" panel="+panelVisible+" x="+win.x+" y="+win.y+" size="+(win.r-win.x)+"x"+(win.b-win.y)+
-          " region="+region+" HUD="+hudVisible+" size="+(hud.r-hud.x)+"x"+(hud.b-hud.y)+" mic="+mic+" focus="+g.focus+" fg="+GetForegroundWindow();
+          " region="+region+" art="+art+" HUD="+hudVisible+" size="+(hud.r-hud.x)+"x"+(hud.b-hud.y)+" mic="+mic+" focus="+g.focus+" fg="+GetForegroundWindow();
         if(status!=previous){Log(status);previous=status;}
     }
     public void Step(int ms){
@@ -134,9 +165,12 @@ public sealed partial class VoiceShellProbe {
     public void PlayFixture(string wav,Action shot){
         Require(Focused()&&text=="AB","Unexpected document before audio");
         CableOnly();
-        var src=ReadWave(wav);sourceSamples=src.Length;
+        var src=ReadWave(wav);sourceSamples=src.Length*2;
         // Prime the virtual cable with 500 ms of silence on its first playback.
-        var data=new short[src.Length+8000];Array.Copy(src,0,data,8000,src.Length);
+        const int lead=8000,gap=16000,tail=4000;
+        var data=new short[lead+src.Length*2+gap+tail];
+        Array.Copy(src,0,data,lead,src.Length);
+        Array.Copy(src,0,data,lead+src.Length+gap,src.Length);
         var fmt=new Format{fmt=1,channels=1,rate=16000,bytes=32000,align=2,bits=16};
         uint len=(uint)Marshal.SizeOf<Header>();
         IntPtr outputHandle=IntPtr.Zero,buffer=Marshal.AllocHGlobal((int)len);

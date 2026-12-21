@@ -14,7 +14,7 @@ $voiceExe="${env:ProgramFiles(x86)}\iFlytek\iFlyIME\3.0.1756\iFlyVoice.exe"
 $doc=Join-Path $env:RUNNER_TEMP ("voice-shell-"+[guid]::NewGuid()+".txt")
 function Save-Frame([string]$Label){
     $frame=@([VendorProbe]::Windows()|Where-Object {$_.process -eq 'iFlyVoice' -and $_.cls -eq 'BaseGui'}|
-        Select-Object pid,cls,visible,x,y,width,height,@{n='voicePanel';e={$_.title -eq '语音悬浮窗'}})
+        Select-Object pid,cls,visible,x,y,width,height,@{n='region';e={[VoiceShellProbe]::Region($_.hwnd)}},@{n='voicePanel';e={$_.title -eq '语音悬浮窗'}})
     $report.frames+=@([ordered]@{label=$Label;windows=$frame})
     & "$PSScriptRoot/snapshot.ps1" "voice-shell-$Label"
 }
@@ -73,6 +73,9 @@ try{
     $report.checks=[ordered]@{
         original=$probe.exactProcess -and $probe.activeSamples -gt 0 -and $probe.played
         masked=$probe.masked -gt 0 -and $probe.unmaskedDuringAudio -eq 0
+        artMasked=$probe.artSeen -gt 0 -and $probe.artUnmaskedDuringAudio -eq 0
+        paired=$probe.playSamples -gt 0 -and $probe.missingPairDuringAudio -eq 0 -and $probe.bothMaskedDuringAudio -eq $probe.playSamples
+        streaming=$probe.partialPrefix -and $probe.firstPrefixMs -ge 0 -and $probe.firstPrefixMs -lt ($probe.audioEnd-$probe.audioStart)
         hud=$probe.maskedWithHud -gt 0 -and $probe.hudWhilePlaying -gt 0
         focus=$probe.focusStable
         text=$probe.text -ceq $probe.expected
