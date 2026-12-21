@@ -59,7 +59,7 @@ mkdir -p /etc/ssh
 touch /etc/ssh/sshd_not_to_be_run
 sed -i 's|http://|https://|g' /etc/apt/sources.list
 apt-get -o Acquire::Retries=2 -o Acquire::ForceIPv4=true -qq update
-apt-get -o Acquire::Retries=2 -o Acquire::ForceIPv4=true -y -qq --no-install-recommends install openssh-server curl ca-certificates > /tmp/imeqa-apt.log
+apt-get -o Acquire::Retries=2 -o Acquire::ForceIPv4=true -y -qq --no-install-recommends install openssh-server curl ca-certificates wget libstdc++6 procps iproute2 tar gzip xz-utils unzip util-linux file net-tools > /tmp/imeqa-apt.log
 install -d -m 0755 /run/sshd
 ssh-keygen -A >/dev/null
 useradd -m -s /bin/bash -p '*' imeqa

@@ -161,6 +161,12 @@ Host imeqa
             rejected='connection refused';timeout='timeout|timed out';remoteSetup='installing.+server|installing.+remote';
             disk='no space left|not enough disk';network='download failed|failed to download|TLS error';
             login='sign in to Kiro|login required';probe='imeqa.kiro-observe';error='resolveAuthority.*(failed|error)'}
+        $signals['kernel']='kernel.+(old|unsupported|required)|unsupported kernel|glibc|GLIBCXX'
+        $signals['dependency']='command not found|no such file or directory|cannot execute|cannot find module'
+        $signals['archive']='tar.+error|unexpected end of file|corrupt archive|verification failed'
+        $signals['connect']='connection error|failed to connect|could not connect|failed to start|server terminated'
+        $signals['proxy']='proxy error|certificate|ENOTFOUND|getaddrinfo|ECONNRESET'
+        $signals['http']='403 Forbidden|404 Not Found|HTTP 4[0-9][0-9]|HTTP 5[0-9][0-9]'
         $report.signals=@()
         foreach($f in (Get-ChildItem "$profileDir\logs" -File -Recurse -ErrorAction Ignore|Where-Object Extension -eq '.log')){
             try{$text=[IO.File]::ReadAllText($f.FullName)}catch{continue}
@@ -168,6 +174,28 @@ Host imeqa
                 if($text -match $signals[$key] -and $key -notin $report.signals){$report.signals+=$key}
             }
         }
+    }
+    # Only categorical Linux server diagnostics. No log bodies, host keys, tokens or auth screens.
+    if($report.before -ceq 'AB'){
+        $diag=@'
+set -u
+for cmd in wget curl tar bash uname gzip ps ss; do command -v "$cmd" >/dev/null || echo "missing-$cmd"; done
+if [ "$(uname -r | cut -d. -f1)" -lt 5 ]; then echo older-kernel; fi
+if [ -d "$HOME/.kiro-server" ]; then echo server-dir; fi
+if find "$HOME" -type f -name node -print -quit | grep -q .; then echo node-present; fi
+if find "$HOME" -type f -iname "*kiro*" -print -quit | grep -q .; then echo kiro-present; fi
+if ps -u imeqa -o comm= | grep -Eq 'node|kiro'; then echo server-running; fi
+for log in $(find "$HOME" -maxdepth 6 -type f -name '*.log' -size -2M); do
+    grep -Eqi 'fatal|exception|error|unsupported' "$log" && echo server-error
+    grep -Eqi 'kernel|glibc|GLIBCXX|library not found' "$log" && echo server-requirements
+    grep -Eqi 'listening on|extension host agent started' "$log" && echo server-listening
+done
+exit 0
+'@
+        try{
+            $report.remoteSignals=@($diag.Replace("`r","")| & $ssh -T -F $conf imeqa 'bash -s' 2>$null |
+                Where-Object {$_ -match '^(missing-(wget|curl|tar|bash|uname|gzip|ps|ss)|older-kernel|node-present|kiro-present|server-(dir|running|error|requirements|listening))$'} | Sort-Object -Unique)
+        }catch{$report.remoteSignals=@('unavailable')}
     }
     [IO.File]::WriteAllText("$out\Kiro-SSH.json",($report | ConvertTo-Json -Depth 9))
     foreach($p in $watch,$ide,$app){if($p -and !$p.HasExited){try{$p.Kill($true)}catch{}}}

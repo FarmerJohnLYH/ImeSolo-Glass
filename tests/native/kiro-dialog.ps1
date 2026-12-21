@@ -91,6 +91,12 @@ for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
                     Note 'trust-label'
                     if($node.GetCurrentPropertyValue($auto::IsInvokePatternAvailableProperty)){$trust=$node}
                 }
+                if($label -match 'kernel|glibc|GLIBCXX|prerequisites|unsupported OS'){Note 'remote-requirements'}
+                if($label -match 'download|Failed to fetch|Unable to fetch|network error|certificate'){Note 'remote-download'}
+                if($label -match 'Could not install|Failed to install|install script'){Note 'server-install'}
+                if($label -match 'Timed out|timeout'){Note 'remote-timeout'}
+                if($label -match 'Failed to start|server exited|server closed'){Note 'server-start'}
+                if($label -match 'denied|not authorized|authentication failed'){Note 'permission-error'}
                 if($item.ControlType -ne [Windows.Automation.ControlType]::Button){continue}
                 $caption=($label -replace '\s+&{1,2}\s+',' and ' -replace '&','' -replace '\s+',' ').Trim()
                 if($caption -match 'Trust|Connect'){Note 'connection-button'}
