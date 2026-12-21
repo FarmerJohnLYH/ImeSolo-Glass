@@ -70,16 +70,26 @@ struct KeyProbe {
                 ++failed;
             }
         };
-        static_assert(Hotkeys::count==6 && Hotkeys::height==449);
+        static_assert(Hotkeys::count==7 && Hotkeys::height==449);
         keys.panelState(true,true,true);
         snapshot(keys.surface,"idle.raw");
+        panelAction(220,158,-1);
+        panelAction(320,158,Hotkeys::toggleVoice);
+        keys.panelState(true,true,true,true);
+        panelAction(320,158,-1);
+        panelAction(220,158,Hotkeys::toggleVoice);
+        snapshot(keys.surface,"native.raw");
         panelAction(335,225,Hotkeys::toggleHud);
         panelAction(335,291,Hotkeys::openOriginal);
         panelAction(335,350,Hotkeys::toggleRoute);
         keys.panelState(false,false,false);
+        panelAction(320,158,-1);
         panelAction(335,291,-1); // unavailable without the original client
         panelAction(335,350,-1);
         snapshot(keys.surface,"standalone.raw");
+        keys.panelState(true,false,true,true);
+        panelAction(220,158,Hotkeys::toggleVoice); // allow recovery after uninstall
+        panelAction(320,158,-1);
         keys.panelState(true,true,false);
         snapshot(keys.surface,"enhanced.raw");
         keys.panelState(true,true,true);

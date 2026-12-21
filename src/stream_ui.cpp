@@ -10,18 +10,29 @@
 #include "orb.hpp"
 #include "delivery.hpp"
 #include "update.hpp"
+#include "voice.hpp"
 #include <shellapi.h>
 
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest, selectVoice };
 
 class App {
     update::Manager updates;
-    bool showHud=true;
+    bool showHud=true,preferNative=false;
+    NativeVoice voice;
+    void selectNative(){
+        const auto& ini=keys.settingsPath();
+        bool next=!preferNative;
+        if(next&&ifly::folder().empty()){notify(L"请先安装讯飞输入法");return;}
+        if(ini.empty()||!WritePrivateProfileStringW(L"Voice",L"Native",next?L"1":L"0",ini.c_str())||
+            (GetPrivateProfileIntW(L"Voice",L"Native",!next,ini.c_str())!=0)!=next)
+            notify(L"无法保存听写引擎，请检查目录权限");
+        else preferNative=next;
+    }
     void syncPanel(){
-        keys.panelState(showHud,!ifly::folder().empty(),originalSettings());
+        keys.panelState(showHud,!ifly::folder().empty(),originalSettings(),preferNative);
     }
     void toggleHud(){
         const auto& path=keys.settingsPath();
@@ -137,6 +148,8 @@ class App {
                     toggleOriginal,L"右击圆钮直接打开原版设置");
         AppendMenuW(m,flags,shortcutTest,L"测试快捷键");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
+        if(installed||preferNative)AppendMenuW(m,flags|(preferNative?MF_CHECKED:0),
+            selectVoice,L"快捷键使用讯飞原版语音（可能联网）");
         if(installed)AppendMenuW(m,flags,stockVoice,L"讯飞原版语音输入");
         ifly::add(m,flags);
         AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
@@ -157,6 +170,7 @@ class App {
             if(!recording)toggleSettings();
             return;
         }
+        if(id==selectVoice){if(!recording)selectNative();return;}
         if(id==stockVoice){
             if(!recording&&!orb.stockVoice())notify(L"请先切换到讯飞输入法");
             return;
@@ -183,7 +197,8 @@ class App {
         if (recording) {
             if (id == discard || (id == local && !finishing)) {
                 finishing = true;
-                worker.end(id == discard);
+                if(voice.active())voice.stop();
+                else worker.end(id == discard);
                 if(showHud)hud.listen(L"",true);
                 refresh();
             }
@@ -195,8 +210,20 @@ class App {
             if (!(id==shortcutTest?keys.showTest():keys.show())) notify(L"无法打开增强设置");
         } else if (id == local) {
             resetPending();
-            stream.begin();
-            worker.begin(hud.hwnd,stream.live.target.native);
+            Target target;
+            RemovePropW(hud.hwnd,L"ImeSolo.PermissionBlocked");
+            if(privilege::higher(target.pid)){
+                SetPropW(hud.hwnd,L"ImeSolo.PermissionBlocked",HANDLE(UINT_PTR(target.pid)));
+                notify(L"目标权限更高，请以普通权限重开目标应用");
+                return;
+            }
+            if(!target.accepts()){notify(L"请先把光标放到可输入文字的位置");return;}
+            if(preferNative){
+                if(auto error=voice.begin(hud.hwnd)){notify(error);return;}
+            }else{
+                stream.begin();
+                worker.begin(hud.hwnd,stream.live.target.native);
+            }
             recording = true;
             KillTimer(hud.hwnd,releaseEscId);
             if(!escape)escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
@@ -251,6 +278,7 @@ class App {
         case Hotkeys::setting:
             if(!keys.editing()||recording)return 0;
             switch(wp){
+                case Hotkeys::toggleVoice:selectNative();break;
                 case Hotkeys::toggleHud:toggleHud();break;
                 case Hotkeys::toggleRoute:toggleSettings();break;
                 case Hotkeys::openOriginal:
@@ -295,6 +323,8 @@ class App {
             if (!keys.start(w)) {
                 hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
             }
+            preferNative=!keys.settingsPath().empty()&&GetPrivateProfileIntW(
+                L"Voice",L"Native",0,keys.settingsPath().c_str())==1;
             showHud=keys.settingsPath().empty()||GetPrivateProfileIntW(
                 L"Interface",L"ShowHud",1,keys.settingsPath().c_str())!=0;
             refresh(true);
@@ -325,6 +355,16 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
+            if(wp==NativeVoice::timer){
+                if(!voice.active())return 0;
+                auto error=voice.tick(w);
+                if(!voice.active()){
+                    KillTimer(w,NativeVoice::timer);
+                    recording=finishing=false;releaseEsc();hide();refresh();
+                    if(error)notify(error);
+                }
+                return 0;
+            }
             if(wp==releaseEscId){releaseEsc();return 0;}
             if(wp==update::timer){
                 if(!recording&&!keys.editing()){
@@ -358,6 +398,7 @@ class App {
         case WM_NCHITTEST:
             return HTTRANSPARENT;
         case WM_DESTROY:
+            voice.close();
             orb.close();
             worker.end(true);
             if (escape) UnregisterHotKey(w, discard);

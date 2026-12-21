@@ -5,7 +5,7 @@ on:
       suite:
         type: choice
         description: Run on isolated Windows desktops
-        options: [release, two, shortcuts, route, long, selfcheck, extra, rapid, stress, editors, classic, web, firefox, office, more]
+        options: [release, voice, levels, kiro, trial, two, shortcuts, route, long, selfcheck, extra, rapid, stress, editors, classic, web, firefox, office, more]
         default: release
 permissions:
   contents: read
@@ -35,6 +35,8 @@ jobs:
         with:
           name: probes
           path: |
+            build/ImeSolo.exe
+            build/Glass.exe
             build/UI.exe
             build/UpdateTest.exe
           retention-days: 1
@@ -44,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long"]' || format('["{0}"]', inputs.suite)) }}
+        suite: ${{ fromJSON(inputs.suite == 'trial' && '["voice","levels"]' || inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long"]' || format('["{0}"]', inputs.suite)) }}
     runs-on: windows-2022
     timeout-minutes: 22
     env:
@@ -54,7 +56,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
-        if: matrix.suite == 'selfcheck'
         with:
           name: probes
           path: build
@@ -65,7 +66,7 @@ jobs:
           if ("$sha  $env:ARCHIVE" -notin (Get-Content portable/SHA256SUMS)) { throw "Archive mismatch" }
           Expand-Archive -LiteralPath "portable/$env:ARCHIVE" -DestinationPath pack
           $null=New-Item -ItemType Directory -Force build
-          Copy-Item pack/ImeSolo/*.exe build/
+          Copy-Item build/*.exe -Exclude UI.exe,UpdateTest.exe pack/ImeSolo/ -Force
           Copy-Item build/Glass.exe .
           if ((Get-Item build/ImeSolo.exe).VersionInfo.FileVersion -ne '1.8.0') { throw "Wrong build" }
           Get-FileHash build/ImeSolo.exe | Format-List
@@ -80,6 +81,9 @@ jobs:
           } else {
             ./tests/native/matrix.ps1 -Suite $env:SUITE
             switch ($env:SUITE) {
+              'voice'     { Get-Content observations/voice-shell.json | ConvertFrom-Json | Select-Object stage,pass,checks | Format-List }
+              'kiro'      { if (!(Test-Path observations/Kiro-SSH.json)) { throw 'No Kiro data' } }
+              'levels'    { if (!(Test-Path observations/levels.json)) { throw 'No integrity data' } }
               'route'     { python -B tests/native/route-verify.py observations build/ImeSolo.exe }
               'shortcuts' { python -B tests/native/panel-verify.py observations build/ImeSolo.exe }
               default     { python -B tests/native/verify.py $env:SUITE observations }

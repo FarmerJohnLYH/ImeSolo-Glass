@@ -9,13 +9,14 @@
 class Hotkeys {
 public:
     static constexpr UINT setting=WM_APP+69;
-    enum Action : int {toggleHud=3,openOriginal,toggleRoute};
+    enum Action : int {toggleHud=3,openOriginal,toggleRoute,toggleVoice};
 private:
     using Str=std::wstring;
     static constexpr UINT candidate=WM_APP+68;
     static constexpr int primary=0,test=1,closeButton=2;
-    static constexpr int width=404,height=449,count=toggleRoute+1;
-    bool hudOn=true,hasOriginal=false,direct=true;
+    static constexpr int width=404,height=449,count=toggleVoice+1;
+    static constexpr int voiceLeft=178,voiceWidth=94;
+    bool hudOn=true,hasOriginal=false,direct=true,nativeVoice=false;
     WORD current=VK_F9;
     bool active=false,testing=false,bad=false;
     HWND owner{},editor{};
@@ -29,10 +30,12 @@ private:
     static inline Hotkeys* recording=nullptr;
     static inline constexpr RECT zones[count]{
         {23,73,381,131},{274,388,378,428},{339,21,381,62},
-        {23,197,381,252},{23,264,381,318},{23,318,381,383}
+        {23,197,381,252},{23,264,381,318},{23,318,381,383},
+        {voiceLeft,137,voiceLeft+2*voiceWidth,180}
     };
     bool enabled(int id)const{
         if(id==test)return active;
+        if(id==toggleVoice)return hasOriginal||nativeVoice;
         return (id!=toggleRoute&&id!=openOriginal)||hasOriginal;
     }
     static std::wstring settingsFile(){
@@ -167,7 +170,7 @@ private:
             return;
         }
         testing=false;
-        if(id>=toggleHud&&id<=toggleRoute){
+        if(id>=toggleHud&&id<count){
             status();
             PostMessageW(owner,setting,id,0);
             return;
@@ -182,7 +185,10 @@ private:
     }
     int at(LPARAM lp)const{
         POINT p{LONG(GET_X_LPARAM(lp)/scale),LONG(GET_Y_LPARAM(lp)/scale)};
-        for(int i=0;i<count;i++)if(enabled(i)&&PtInRect(zones+i,p))return i;
+        for(int i=0;i<count;i++)if(enabled(i)&&PtInRect(zones+i,p)){
+            if(i==toggleVoice && (p.x>=voiceLeft+voiceWidth)==nativeVoice)return -1;
+            return i;
+        }
         return -1;
     }
     void draw(){
@@ -220,8 +226,15 @@ private:
             editing?ui::accent:ui::text,true,1);
         ui::pencil(c,103,glow?ui::accent:ui::text);
         ui::chip(c,158);
-        c.text(L"听写引擎",82,135,110,46,16,ui::text,true);
-        c.text(L"讯飞原版离线",189,135,177,46,16,ui::muted,false,2);
+        c.text(L"听写引擎",82,135,94,25,16,ui::text,true);
+        c.text(hasOriginal?L"原版可能联网":L"原版未安装",82,159,94,21,12.5f,ui::muted);
+        bool voiceGlow=hot==toggleVoice||focus==toggleVoice;
+        c.box(voiceLeft,140,2*voiceWidth,36,11,0x163d6372,voiceGlow?ui::accent:0x78ffffff,1.3f);
+        int selected=voiceLeft+(nativeVoice?voiceWidth:0);
+        c.fade(selected+2,142,voiceWidth-4,32,9,0xffffffff,0xffe6f9f6);
+        c.text(L"本地离线",voiceLeft,140,voiceWidth,36,14,nativeVoice?ui::muted:ui::accent,!nativeVoice,1);
+        c.text(L"讯飞原版",voiceLeft+voiceWidth,140,voiceWidth,36,14,
+            !hasOriginal?ui::disabled:nativeVoice?ui::accent:ui::muted,nativeVoice,1);
 
         ui::card(c,197,55);
         hover(toggleHud);
@@ -295,7 +308,7 @@ private:
             if(lp&(1L<<30))return 0;
             if(wp==VK_ESCAPE){DestroyWindow(w);return 0;}
             if(wp==VK_TAB){
-                static constexpr int order[]{primary,toggleHud,openOriginal,toggleRoute,test,closeButton};
+                static constexpr int order[]{primary,toggleVoice,toggleHud,openOriginal,toggleRoute,test,closeButton};
                 static_assert(std::size(order)==count);
                 int step=(held()&MOD_SHIFT)?-1:1;
                 int pos=0;
@@ -348,9 +361,9 @@ public:
     }
     bool editing()const{return editor!=nullptr;}
     void closePanel(){if(editor)DestroyWindow(editor);}
-    void panelState(bool hud,bool installed,bool route){
-        if(hudOn==hud&&hasOriginal==installed&&direct==route)return;
-        hudOn=hud;hasOriginal=installed;direct=route;
+    void panelState(bool hud,bool installed,bool route,bool native=false){
+        if(hudOn==hud&&hasOriginal==installed&&direct==route&&nativeVoice==native)return;
+        hudOn=hud;hasOriginal=installed;direct=route;nativeVoice=native;
         draw();
     }
     bool showTest(){
