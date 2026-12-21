@@ -34,11 +34,13 @@ if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
 
 ### Windows 权限、原版语音和 Kiro
 
-- `levels` 在当前桌面以受限令牌创建中完整性测试进程，保留测试用户组 ACL。实测前台 Kiro 主窗口所有者和 ImeSolo 的完整性。两边同级时，应在 A 和 B 之间写出两遍原文并保留插入点。中到高时，应先显示明确的非激活提示，无解码器加载、焦点不变、文件不变。高到高用已经处于高完整性的进程测试重启参数，不自动接受 UAC。
+- `levels` 在当前桌面以受限令牌创建中完整性测试进程，保留测试用户组 ACL。实测前台 Kiro 主窗口所有者和 ImeSolo 的完整性。两边同级时，应在 A 和 B 之间写出两遍原文并保留插入点。中到高时，应先显示明确的非激活提示，无解码器加载、焦点不变、文件不变。高到高用已经处于高完整性的进程测试重启参数，不自动接受 UAC。用 `python -B tests/native/levels-verify.py observations/levels.json build/ImeSolo.exe` 校验，`python -B tests/native/levels-tests.py` 覆盖 11 个反例。
 - `baseline` 另外解包固定 SHA 的 1.7.0 比对。若旧版不能在高完整性 Explorer 中创建托盘，不得把启动失败算成已复现的写入失败，该组保持失败。
 - `voice` 在一次性测试机的讯飞原版设置中选择「说话过程中上屏」。只使用公开录音，原版可能联网。全程记录前台及输入焦点事件、鼠标位置、两层原版语音窗的区域、自有浮窗和录音会话。全句允许分句处的句号变逗号，原始文本及标点是否完全一致单列。任何启动期焦点切换都视为失败。
 - `kiro` 测试内置 Remote SSH，要求已连接 Linux 文档及终端。只在一台临时桌面创建 WSL1 Ubuntu、回环 SSH 与临时密钥。独立读取远端文本并核对标记位置。仅当远端标识、焦点、音频前缀、终稿和标记均正确时通过，可运行 `python -B tests/native/kiro-verify.py observations build/ImeSolo.exe` 复核。
 - `kirounc` 供比较。Kiro 直接打开 WSL 共享路径。集成终端使用 Windows OpenSSH 到 Ubuntu 的测试接收端。两路都读回 Linux 文件。此组不覆盖 Kiro 内置的远程扩展，也不覆盖未登录的对话框。
+
+- `chrome` 在单击语言圆钮后保持指针位置 300 毫秒，单独验证中英文两种起始语言。保留原有 `extra` 中点击后立即移开指针的用例和所有相同断言。`followup` 并行运行此对照和内置 Kiro 远程测试。
 
 ## 1.6.1 增补用例
 
