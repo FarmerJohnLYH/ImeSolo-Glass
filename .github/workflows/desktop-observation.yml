@@ -5,7 +5,7 @@ on:
       suite:
         type: choice
         description: Run on isolated Windows desktops
-        options: [release, stop, micstop, micnative, voice, levels, baseline, kiro, kirounc, two, shortcuts, route, long, selfcheck, extra, chrome, followup, rapid, stress, editors, classic, web, firefox, office, more]
+        options: [release, launch, startup, stop, micstop, micnative, voice, levels, baseline, kiro, kirounc, two, shortcuts, route, long, selfcheck, extra, chrome, followup, rapid, stress, editors, classic, web, firefox, office, more]
         default: release
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.suite == 'stop' && '["micstop","micnative","selfcheck","two","shortcuts","rapid","long","extra","levels","route"]' || inputs.suite == 'followup' && '["chrome","kiro"]' || inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long","extra","levels","micstop","micnative"]' || format('["{0}"]', inputs.suite)) }}
+        suite: ${{ fromJSON(inputs.suite == 'launch' && '["startup","selfcheck","micstop","micnative","two","shortcuts","route","rapid"]' || inputs.suite == 'stop' && '["micstop","micnative","selfcheck","two","shortcuts","rapid","long","extra","levels","route"]' || inputs.suite == 'followup' && '["chrome","kiro"]' || inputs.suite == 'release' && '["startup","selfcheck","two","shortcuts","route","long","extra","levels","micstop","micnative"]' || format('["{0}"]', inputs.suite)) }}
     runs-on: windows-2022
     timeout-minutes: 22
     env:
@@ -79,7 +79,14 @@ jobs:
       - name: Verify on native Windows
         shell: pwsh
         run: |
-          if ($env:SUITE -eq 'selfcheck') {
+          if ($env:SUITE -eq 'startup') {
+            ./tests/native/startup.ps1
+            $result=Get-Content observations/startup.json -Raw | ConvertFrom-Json
+            if (!$result.pass -or !$result.backgroundSilent -or !$result.configPreserved -or
+                $result.cases.Count -ne 4 -or $result.exeSha -ne (Get-FileHash build/ImeSolo.exe).Hash) {
+              throw 'Startup panel verification failed'
+            }
+          } elseif ($env:SUITE -eq 'selfcheck') {
             ./tests/native/selfcheck.ps1
             python -B tests/native/verify-selfcheck.py observations build/ImeSolo.exe build/Glass.exe "portable/$env:ARCHIVE"
             if ($LASTEXITCODE) { throw 'Failed Windows probes' }

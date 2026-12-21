@@ -2,7 +2,9 @@
 
 ## 开始使用
 
-下载 [ImeSolo-1.8.0-Portable.zip](https://github.com/FarmerJohnLYH/ImeSolo-Glass/raw/refs/heads/release/1.8.0/portable/ImeSolo-1.8.0-Portable.zip)。在资源管理器里右击 ZIP，选择 **全部解压**。打开解压后的 `ImeSolo` 文件夹，确认 `runtime` 文件夹与 `ImeSolo.exe` 在一起，再双击主程序。把光标放到文档里，按 **F9** 开始，再按一次结束。本地离线模式下按 **Esc** 取消。已有自定义快捷键时使用原来的组合键。
+下载 [ImeSolo-1.8.0-Portable.zip](https://github.com/FarmerJohnLYH/ImeSolo-Glass/raw/refs/heads/release/1.8.0/portable/ImeSolo-1.8.0-Portable.zip)。在资源管理器里右击 ZIP，选择 **全部解压**。打开解压后的 `ImeSolo` 文件夹，确认 `runtime` 文件夹与 `ImeSolo.exe` 在一起，再双击主程序。启动后会自动打开「增强设置」。关闭设置页或单击文档后，程序在托盘继续运行。再次双击同一份 `ImeSolo.exe` 可重新打开设置，听写或收尾时不会打断输入。
+
+把光标放到文档里，按 **F9** 开始，再按一次结束。本地离线模式下按 **Esc** 取消。已有自定义快捷键时使用原来的组合键。
 
 **如果 Windows 提示「发布者未知」**　先选「不运行」。1.8.0 便携包中的主程序和外观工具没有代码签名。要核对下载文件，在下载目录打开 PowerShell，运行下方命令，将结果与仓库中的 [SHA256SUMS](portable/SHA256SUMS) 对应文件逐位比对。校验值一致仅说明文件与仓库版本相同。单位电脑请按 IT 的软件审批要求处理，无需关闭 SmartScreen。
 

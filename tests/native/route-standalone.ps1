@@ -42,7 +42,7 @@ try {
     $ini="$path/ImeSolo.ini"
     [IO.File]::WriteAllText($ini,"[Interface]`r`nRightClickOriginal=1`r`n",[Text.Encoding]::ASCII)
     $before=(Get-FileHash $ini).Hash
-    $app=Start-Process "$path/ImeSolo.exe" -WorkingDirectory $path -PassThru
+    $app=Start-Process "$path/ImeSolo.exe" -WorkingDirectory $path -ArgumentList '--background' -PassThru
     $owner=[RouteFallback]::Wait('ImeSolo.LocalEvaluation.Tray',$app.Id,$false)
     Start-Sleep -Milliseconds 580
     [RouteFallback]::Open($owner,$app.Id)

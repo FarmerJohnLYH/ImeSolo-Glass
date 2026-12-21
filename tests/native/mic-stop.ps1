@@ -50,7 +50,7 @@ try{
         if($action -in 'exit','kill'){
             if(!$app.WaitForExit(4000)){throw 'Process did not exit'}
             if($action -eq 'exit'){
-                $app=Start-Process $exe -WorkingDirectory $dir -PassThru
+                $app=Start-Process $exe -WorkingDirectory $dir -ArgumentList '--background' -PassThru
                 Start-Sleep -Milliseconds 1600
                 if($app.HasExited){throw 'Shell did not restart'}
                 $report.restartPid=$app.Id

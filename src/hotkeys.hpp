@@ -12,7 +12,7 @@ public:
     enum Action : int {toggleHud=3,openOriginal,toggleRoute,toggleVoice};
 private:
     using Str=std::wstring;
-    static constexpr UINT candidate=WM_APP+68;
+    static constexpr UINT candidate=WM_APP+68,closeOnBlur=WM_APP+70;
     static constexpr int primary=0,test=1,closeButton=2;
     static constexpr int width=404,height=449,count=toggleVoice+1;
     static constexpr int voiceLeft=178,voiceWidth=94;
@@ -295,8 +295,12 @@ private:
         }
         case WM_CAPTURECHANGED:down=-1;return 0;
         case WM_ACTIVATE:
-            if(LOWORD(wp)==WA_INACTIVE){disarm();PostMessageW(w,WM_CLOSE,0,0);}
+            if(LOWORD(wp)==WA_INACTIVE){disarm();PostMessageW(w,closeOnBlur,0,0);}
             break;
+        case closeOnBlur:
+            // A launch request may already have brought the same panel back.
+            if(GetForegroundWindow()!=w)DestroyWindow(w);
+            return 0;
         case WM_KEYUP:case WM_SYSKEYUP:
             if(capture>=0){draw();return 0;}break;
         case WM_KEYDOWN:case WM_SYSKEYDOWN:
@@ -374,7 +378,12 @@ public:
     const Str& settingsPath()const{return path;}
     Str label()const{return name(current);}
     bool show(){
-        if(editor){SetForegroundWindow(editor);return true;}
+        if(editor){
+            if(IsIconic(editor))ShowWindow(editor,SW_RESTORE);
+            else if(!IsWindowVisible(editor))ShowWindow(editor,SW_SHOW);
+            SetForegroundWindow(editor);
+            return true;
+        }
         WNDCLASSW wc{};
         wc.hInstance=GetModuleHandleW(nullptr);
         wc.lpszClassName=L"ImeSolo.Keys";
@@ -405,6 +414,12 @@ public:
         WORD k=MAKEWORD(HIWORD(lp),LOWORD(lp)&15);
         if(active&&current==k&&wp==k){
             if(!editor)return 2;
+            // Windows can display a panel without granting it activation.
+            // In that case a shortcut in a document still belongs to it.
+            if(!testing&&capture<0&&GetForegroundWindow()!=editor){
+                closePanel();
+                return 2;
+            }
             if(capture>=0)accept(k);
             else{
                 hit=1;

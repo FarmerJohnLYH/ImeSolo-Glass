@@ -32,7 +32,7 @@ public sealed partial class MicStopProbe {
         public bool observedCapture,observedHud,observedText,pass;
         public int hiddenCaptureSamples,lateChanges,reactivations,unfocusedSamples,outsideListening;
         public long quietMs=-1;
-        public bool external,closing;
+        public bool external,closing,relaunchKeptFocus;
         public List<Sample> samples=new List<Sample>();
     }
     public List<Result> cases=new List<Result>();
@@ -166,6 +166,21 @@ public sealed partial class MicStopProbe {
         if(action=="Alt+F2"){
             phase="speech";
             Wait(600);Play(data);Wait(1100);
+            // Simulate a second launch without moving the caret or giving
+            // focus to Explorer. Only the original instance may remain.
+            using(var shell=Process.GetProcessById(app))
+            using(var second=Process.Start(new ProcessStartInfo(shell.MainModule.FileName){UseShellExecute=false})){
+                long launched=watch.ElapsedMilliseconds;
+                do{
+                    var sample=Observe();
+                    Require(sample.focus&&sample.display=="listening"&&sample.capturePid>0&&
+                        FindWindow("ImeSolo.Keys",null)==IntPtr.Zero,"Second launch disrupted dictation");
+                    Require(watch.ElapsedMilliseconds-launched<4500,"Second launch hung");
+                    Thread.Sleep(15);
+                }while(!second.HasExited);
+                Require(second.ExitCode==0,"Second launch failed");
+                test.relaunchKeptFocus=true;
+            }
         }
         if(!quick&&action!="Alt+F2")Wait(350);
         long settle=watch.ElapsedMilliseconds;

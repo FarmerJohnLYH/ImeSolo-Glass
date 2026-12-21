@@ -190,7 +190,7 @@ $app=$null
 try {
     try {(New-Object -ComObject Shell.Application).MinimizeAll()} catch {}
     Start-Sleep -Milliseconds 450
-    $app=Start-Process "$dir\ImeSolo.exe" -WorkingDirectory $dir -PassThru
+    $app=Start-Process "$dir\ImeSolo.exe" -WorkingDirectory $dir -ArgumentList '--background' -PassThru
     [GlassKeyReview]::Start($app.Id)
     Start-Sleep -Milliseconds 500
     [GlassKeyReview]::Open($false)

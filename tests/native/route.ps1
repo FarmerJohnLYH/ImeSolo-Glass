@@ -13,7 +13,7 @@ if(!$note -or (Test-Path $ini)){throw 'Missing test editor or existing config'}
 [IO.File]::WriteAllText($ini,"[Keys]`r`nShortcut=369`r`n[Features]`r`nPolish=1`r`n[QA]`r`nOther=preserve`r`n",[Text.Encoding]::ASCII)
 $report=[ordered]@{pass=$false;exeSHA256=(Get-FileHash $exe).Hash;launches=@();steps=@();choices=@();preserved=$false}
 function Start-App {
-    $script:app=Start-Process $exe -WorkingDirectory $dir -PassThru
+    $script:app=Start-Process $exe -WorkingDirectory $dir -ArgumentList '--background' -PassThru
     [RouteUI]::Start($app.Id)
     $report.launches+=@($app.Id)
 }

@@ -57,7 +57,7 @@ jobs:
         run: |
           if ($env:TAG -eq 'code') {
             $bundle='portable/ImeSolo-1.8.0-Portable.zip'
-            if ((Get-FileHash $bundle).Hash -ne '20ce82ad3162453596bd11d4cc0a339eb139b4bc4bea15a09bc4bc0ea6e6abb2') {throw 'Unexpected bundle'}
+            if ((Get-FileHash $bundle).Hash -ne '7ff04c8e6e8d254fed325ae24da27e220ead320f426fe3334b4ed7ed0d34cc12') {throw 'Unexpected bundle'}
             Copy-Item $bundle package.zip
           } else {
             if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') {throw 'Bad tag'}

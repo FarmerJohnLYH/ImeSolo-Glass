@@ -118,7 +118,7 @@ Host imeqa
     Copy-Item pack/ImeSolo/runtime $root -Recurse
     $report.exeSHA256=(Get-FileHash $exe).Hash
     Set-Content "$root\ImeSolo.ini" -Value "[Keys]`r`nShortcut=369`r`n[Voice]`r`nNative=1" -Encoding Ascii
-    $app=Start-Process $exe -WorkingDirectory $root -PassThru
+    $app=Start-Process $exe -WorkingDirectory $root -ArgumentList '--background' -PassThru
     Start-Sleep 4
     $null=[VendorProbe]::Activate('{B722B5D7-0C4C-4933-A7B9-DF8C91F2C643}','{0C7479AF-F27F-488C-A46B-5BDA6BF43E50}')
     Start-Sleep -Milliseconds 1000

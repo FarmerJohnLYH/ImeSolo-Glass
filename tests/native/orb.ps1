@@ -350,7 +350,7 @@ try {
         $_.x -eq $report.original.x -and $_.y -eq $report.original.y } | Select-Object -First 1
     if([VendorProbe]::ForegroundPid() -ne $note.Id){throw 'Notepad lost foreground'}
     [OrbProbe]::Watch()
-    $app=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+    $app=Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList '--background' -PassThru
     $report.ball=Wait-Orb
     $report.geometry=$report.ball.width -eq 24 -and $report.ball.height -eq 24
     Start-Sleep -Milliseconds 300

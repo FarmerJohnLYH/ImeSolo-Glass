@@ -15,6 +15,7 @@
 
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
+constexpr UINT openPanel = WM_APP + 133;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
 enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest, selectVoice, restartElevated, stopOnly };
 
@@ -341,6 +342,11 @@ class App {
             return 0;
         }
         switch (msg) {
+        case openPanel:
+            // A second launch must never steal the caret, even while the
+            // recognizer is draining the last phrase.
+            if(!recording)command(shortcuts);
+            return 1;
         case StatusOrb::openSettings:
             if(!recording)command(originalSettings()?int(ifly::correct):shortcuts);
             return 0;
@@ -525,6 +531,29 @@ class App {
         }
     }
 };
+// The mutex can appear before the first instance finishes creating its
+// controller. Only pass foreground permission to this copy of ImeSolo.
+bool reopenPanel(){
+    HWND owner=nullptr;
+    for(int i=0;i<60&&!owner;++i){
+        owner=FindWindowW(className,L"ImeSolo");
+        if(!owner)Sleep(25);
+    }
+    DWORD pid=0;
+    if(!owner||!GetWindowThreadProcessId(owner,&pid))return false;
+    HANDLE app=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if(!app)return false;
+    wchar_t here[MAX_PATH],running[MAX_PATH];
+    DWORD n=GetModuleFileNameW(nullptr,here,MAX_PATH),size=MAX_PATH;
+    bool same=n&&n<MAX_PATH&&QueryFullProcessImageNameW(app,0,running,&size)&&
+        CompareStringOrdinal(here,n,running,size,TRUE)==CSTR_EQUAL;
+    CloseHandle(app);
+    if(!same)return false;
+    AllowSetForegroundWindow(pid);
+    DWORD_PTR acknowledged=0;
+    return SendMessageTimeoutW(owner,openPanel,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,
+                               2000,&acknowledged)&&acknowledged==1;
+}
 // File test mode uses the same in-process decoder as the tray. No microphone,
  // application launch, clipboard, shell interaction, or transcript history.
 int decodeFile(const wchar_t* path) {
@@ -560,7 +589,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     LPWSTR* args=CommandLineToArgvW(GetCommandLineW(),&argc);
     const bool elevatedRestart=args&&argc==2&&!wcscmp(args[1],L"--restart-elevated")&&
         privilege::integrity(GetCurrentProcess())>=SECURITY_MANDATORY_HIGH_RID;
-    if (args && argc>1 && !elevatedRestart) {
+    const bool background=args&&argc==2&&!wcscmp(args[1],L"--background");
+    if (args && argc>1 && !elevatedRestart && !background) {
         const int status=argc==3 && !wcscmp(args[1],L"--transcribe") ? decodeFile(args[2]) : 2;
         LocalFree(args);
         return status;
@@ -573,8 +603,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         lock=CreateMutexW(nullptr,FALSE,L"Local\\ImeSolo-3.0.1756");
     }
     if (!lock || GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(nullptr, L"ImeSolo 已在运行。若是旧版，请先右击托盘图标退出，再启动离线版。", L"ImeSolo", MB_OK);
-        return 0;
+        if(lock)CloseHandle(lock);
+        if(background&&lock)return 0;
+        if(!elevatedRestart&&!background&&reopenPanel())return 0;
+        MessageBoxW(nullptr,L"无法打开设置。请单击托盘中的 ImeSolo 图标。若要更换版本，请先退出原来的程序。",L"ImeSolo",MB_ICONWARNING);
+        return 1;
     }
     glass::Startup graphics;
     if(!graphics.token)return 2;
@@ -585,12 +618,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     wc.lpszClassName = className;
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    if (!RegisterClassW(&wc) ||
-        !CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, className, L"ImeSolo", WS_POPUP|WS_DISABLED,
-                         0, 0, 1, 1, nullptr, nullptr, instance, &app)) {
+    HWND controller=RegisterClassW(&wc) ?
+        CreateWindowExW(WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, className, L"ImeSolo", WS_POPUP|WS_DISABLED,
+                         0, 0, 1, 1, nullptr, nullptr, instance, &app) : nullptr;
+    if (!controller) {
         MessageBoxW(nullptr, L"无法创建托盘图标。", L"ImeSolo", MB_ICONERROR);
         return 1;
     }
+    if(!background&&!elevatedRestart)PostMessageW(controller,openPanel,0,0);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
