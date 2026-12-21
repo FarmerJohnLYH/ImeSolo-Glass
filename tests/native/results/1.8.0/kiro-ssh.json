@@ -1,0 +1,39 @@
+{
+  "scope": "Kiro built-in Remote SSH, Windows 2022 to Ubuntu 22.04 WSL1 loopback",
+  "stage": "connect",
+  "pass": false,
+  "voice": "Native=1",
+  "shortcut": "Alt+F2",
+  "chat": "not tested, no Kiro account",
+  "authority": "kiro-ssh+config-696d657161",
+  "audioSHA256": "AACDC76FC8B37BC2BDD1C05A4BFD42A5AC3333A53C06088ABE9814FB1E5E0912",
+  "before": "AB",
+  "editorVersion": "1.7.61",
+  "editorSHA256": "DA41C91B1D45570842511235608D9FED9BBA1C57DEA726581F73A7CD8BFFAF6B",
+  "remoteVersion": "0.0.1",
+  "error": "No active authenticated Kiro SSH document",
+  "line": 112,
+  "active": [],
+  "dialogs": [
+    "watching",
+    "kiro-front",
+    "fixture-name",
+    "host-trust",
+    "trust-label",
+    "trust-modal",
+    "trust-attempt",
+    "trust-enter",
+    "remote-download",
+    "connection-button",
+    "connection-error"
+  ],
+  "events": [
+    "ui-started",
+    "kiro-ssh"
+  ],
+  "authenticated": 6,
+  "signals": [],
+  "remoteSignals": [
+    "older-kernel"
+  ]
+}
