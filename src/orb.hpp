@@ -327,6 +327,19 @@ class StatusOrb {
 public:
     static constexpr UINT openSettings=WM_APP+132;
     void openingSettings(){settingsUntil=GetTickCount64()+2500;}
+    bool stockMicrophone(){
+        if(!ok()||!IsWindowVisible(bar))return false;
+        RECT rc{};if(!GetClientRect(bar,&rc)||!rc.bottom)return false;
+        int h=rc.bottom;
+        // Address only the verified vendor toolbar. Do not move the mouse or
+        // inject Shift into the foreground application to change its IME.
+        LPARAM pt=MAKELPARAM(MulDiv(h,34,10),h/2);
+        PostMessageW(bar,WM_MOUSEMOVE,0,pt);
+        bool sent=PostMessageW(bar,WM_LBUTTONDOWN,MK_LBUTTON,pt)!=FALSE;
+        bool up=PostMessageW(bar,WM_LBUTTONUP,0,pt)!=FALSE;
+        PostMessageW(bar,WM_MOUSELEAVE,0,0);
+        return sent&&up;
+    }
     void start(HWND host){
         controller=host;
         WNDCLASSW c{}; c.lpfnWndProc=proc;c.hInstance=GetModuleHandleW(nullptr);

@@ -101,26 +101,35 @@ public:
     static constexpr UINT_PTR timer=41;
     bool active()const{return process!=nullptr;}
     bool finishing()const{return stopping!=0;}
-    const wchar_t* begin(HWND host,const Target& target){
+    const wchar_t* begin(HWND host,const Target& target,StatusOrb& orb){
         auto dir=ifly::folder(),file=dir+L"iFlyVoice.exe";
         if(dir.empty())return L"请先安装讯飞输入法，或切回本地离线";
         try{esr::verify(file.c_str(),"7de9ec1dfc6d17c07beaa2671cfd9b8ec4d35efdf006cd3f3247ebde5d05ac1d");}
         catch(...){return L"请检查原版语音组件，当前适配 3.0.1756";}
         HWND prior=FindWindowW(L"BaseGui",L"语音悬浮窗");
         if(prior&&IsWindowVisible(prior))return L"请先结束正在进行的原版语音";
-        auto cmd=L"\""+file+L"\" source=2";
+
         Target now;
         if(!now.accepts()||now.pid!=target.pid||now.window!=target.window||
             now.info.hwndFocus!=target.info.hwndFocus)return L"输入位置已改变，请重新开始";
         foreground=target.window;
         if(!SetTimer(host,timer,30,nullptr))return L"无法启动语音状态监测";
-        STARTUPINFOW si{};si.cb=sizeof si;si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_SHOWNOACTIVATE;
-        PROCESS_INFORMATION pi{};
-        if(!CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi)){
-            KillTimer(host,timer);
-            return L"无法启动讯飞原版语音";
+        if(!orb.stockMicrophone()){KillTimer(host,timer);return L"请先切换讯飞输入法";}
+        auto until=GetTickCount64()+3000;
+        while(GetTickCount64()<until){
+            HWND w=FindWindowW(L"BaseGui",L"语音悬浮窗");
+            DWORD id=0;
+            if(w && GetWindowThreadProcessId(w,&id)&&id){
+                HANDLE ph=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,id);
+                wchar_t path[MAX_PATH]{}; DWORD length=MAX_PATH;
+                if(ph&&QueryFullProcessImageNameW(ph,0,path,&length)&&!_wcsicmp(path,file.c_str())){
+                    process=ph;pid=id;break;
+                }
+                if(ph)CloseHandle(ph);
+            }
+            Sleep(10);
         }
-        CloseHandle(pi.hThread);process=pi.hProcess;pid=pi.dwProcessId;
+        if(!process){KillTimer(host,timer);return L"未检测到讯飞语音";}
         started=GetTickCount64();current=this;
         hook=SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_SHOW,nullptr,onShow,pid,0,WINEVENT_OUTOFCONTEXT);
         return nullptr;

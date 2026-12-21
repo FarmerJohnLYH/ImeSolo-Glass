@@ -242,7 +242,7 @@ class App {
                 // cannot block the event queue while native windows are created.
                 if(showHud)hud.listen(keys.label());
                 else hide();
-                if(auto error=voice.begin(hud.hwnd,target)){notify(error);return;}
+                if(auto error=voice.begin(hud.hwnd,target,orb)){notify(error);return;}
             }else{
                 stream.begin();
                 worker.begin(hud.hwnd,stream.live.target.native);
