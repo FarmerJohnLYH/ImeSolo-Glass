@@ -10,7 +10,7 @@ def check(folder, candidate):
     v.vendor(folder, "shortcuts")
     result = v.load(folder, "shortcuts")
     v.shortcuts(folder, result)
-    v.flags(result, "hudToggle routeToggle originalOpenedAlone")
+    v.flags(result, "voiceToggle hudToggle routeToggle originalOpenedAlone")
     v.require(result["panel"] == "B", "wrong settings layout")
     width, height = result["panelPixels"]
     v.require(width > 0 and height > 0 and abs(height - width * 449 / 404) <= 2,
@@ -24,7 +24,7 @@ def check(folder, candidate):
     for value in ("润色", "--install-polish", "--test-polish", "llama-completion", "model.gguf"):
         for encoding in ("utf-8", "utf-16-le"):
             v.require(value.encode(encoding) not in data, f"retired executable marker {value}")
-    for name in ("10-menu", "11-ifly", "15-hud-off", "16-route-off", "17-settings-reopened", "18-settings-restored", "19-original"):
+    for name in ("10-menu", "11-ifly", "15-hud-off", "16-route-off", "17-settings-reopened", "18-settings-restored", "19-original", "20-native"):
         v.png(folder, "hot-" + name)
     print("PASS compact B panel, tray menu, shortcuts, HUD and route toggles, original settings")
     name = "Notepad-hidden"

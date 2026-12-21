@@ -228,6 +228,10 @@ try {
     Shot '15-hud-off'
     $native=Test-Path "$pwd/observations/vendor.json"
     if ($native){
+        [GlassKeyReview]::Click(320,158)
+        Check-Option Native 1
+        Check-Binding 1623
+        Shot '20-native'
         [GlassKeyReview]::Click(340,350)
         Check-Option RightClickOriginal 0
         Shot '16-route-off'
@@ -235,7 +239,13 @@ try {
     [GlassKeyReview]::Click(360,42)
     [GlassKeyReview]::Open($false)
     Check-Option ShowHud 0
-    if ($native){Check-Option RightClickOriginal 0}
+    if ($native){
+        Check-Option RightClickOriginal 0
+        Check-Option Native 1
+        [GlassKeyReview]::Click(220,158)
+        Check-Option Native 0
+        Check-Binding 1623
+    }
     Shot '17-settings-reopened'
     [GlassKeyReview]::Click(335,226)
     Check-Option ShowHud 1
@@ -274,7 +284,7 @@ try {
         Shot '11-ifly'
     }
     [ordered]@{pass=$true; panelPixels=$size; menu=$labels; conflict=$reserved; preserved=369; saved=1623;
-        panel='B'; hudToggle=$true; routeToggle=$native; originalOpenedAlone=$native;
+        panel='B'; voiceToggle=$native; hudToggle=$true; routeToggle=$native; originalOpenedAlone=$native;
         exeSHA256=(Get-FileHash "$dir\ImeSolo.exe").Hash
     } | ConvertTo-Json | Set-Content "$pwd\observations\shortcuts.json" -Encoding utf8
     Write-Host 'KEYS bindings PASS'

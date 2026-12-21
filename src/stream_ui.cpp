@@ -228,13 +228,20 @@ class App {
             resetPending();
             Target target;
             RemovePropW(hud.hwnd,L"ImeSolo.PermissionBlocked");
-            if(privilege::higher(target.pid)){
+            auto access=privilege::access(target.pid);
+            if(target.pid && access!=privilege::Access::ok){
                 SetPropW(hud.hwnd,L"ImeSolo.PermissionBlocked",HANDLE(UINT_PTR(target.pid)));
-                hud.show(L"应用权限不同",L"",L"请以普通权限重开目标应用，或右击托盘选择管理员重启",7200);
+                hud.show(access==privilege::Access::higher?L"应用权限不同":L"无法确认应用权限",
+                         L"",L"请正常启动目标应用，或右击托盘以管理员身份重启",7200);
                 return;
             }
             if(!target.accepts()){notify(L"请先把光标放到可输入文字的位置");return;}
-            if(preferNative||id==stockVoice){
+            const bool useOriginal=preferNative||id==stockVoice;
+            if(useOriginal){
+                // Render before startup so creating the first glyph surfaces
+                // cannot block the event queue while native windows are created.
+                if(showHud)hud.listen(keys.label());
+                else hide();
                 if(auto error=voice.begin(hud.hwnd,target)){notify(error);return;}
             }else{
                 stream.begin();
@@ -243,8 +250,10 @@ class App {
             recording = true;
             KillTimer(hud.hwnd,releaseEscId);
             if(!escape)escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
-            if(showHud)hud.listen(keys.label());
-            else hide();
+            if(!useOriginal){
+                if(showHud)hud.listen(keys.label());
+                else hide();
+            }
         }
     }
     void result(UINT msg, std::wstring s) {

@@ -18,13 +18,16 @@ inline DWORD integrity(HANDLE process){
     CloseHandle(token);
     return level;
 }
-inline bool higher(DWORD pid){
+enum class Access { ok, higher, unknown };
+inline Access access(DWORD pid){
+    if(!pid)return Access::unknown;
     static const DWORD own=integrity(GetCurrentProcess());
     HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
-    if(!process)return false;
+    if(!process)return Access::unknown;
     DWORD target=integrity(process);
     CloseHandle(process);
-    return own&&target>own;
+    if(!own||!target)return Access::unknown;
+    return target>own?Access::higher:Access::ok;
 }
 }
 
@@ -51,6 +54,13 @@ class NativeVoice {
         wchar_t cls[64]{},title[80]{};
         GetClassNameW(w,cls,64);GetWindowTextW(w,title,80);
         if(wcscmp(cls,L"BaseGui"))return;
+        // The vendor briefly creates two BaseGui bootstrap windows before
+        // the real voice panel appears. Only affect this verified child.
+        if(!panel && !stopping && GetTickCount64()-started<1500){
+            auto style=GetWindowLongPtrW(w,GWL_EXSTYLE);
+            if(!(style&WS_EX_NOACTIVATE))
+                SetWindowLongPtrW(w,GWL_EXSTYLE,style|WS_EX_NOACTIVATE);
+        }
         if(!wcscmp(title,L"语音悬浮窗")){
             if(panel!=w){
                 art.release();frame.release();panel=w;

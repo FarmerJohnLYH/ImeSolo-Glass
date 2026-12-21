@@ -19,6 +19,10 @@ public static class LevelCheck {
     }
     [StructLayout(LayoutKind.Sequential)] struct Child { public IntPtr process,thread; public int pid,tid; }
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr h,out uint code);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window,out Rect r);
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int left,top,right,bottom; }
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr proc,int access,out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token,int cls,IntPtr data,int size,out int used);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool SetTokenInformation(IntPtr token,int cls,ref Group label,int size);
@@ -92,6 +96,11 @@ public static class LevelCheck {
                 _=result.Handle; // retain a handle to read the exit code if startup fails
                 return result;
             }
+            catch {
+                if(GetExitCodeProcess(info.process,out uint code)&&code!=259)
+                    throw new InvalidOperationException("Child exited during startup, code=0x"+code.ToString("X8"));
+                throw;
+            }
             finally{CloseHandle(info.thread);CloseHandle(info.process);}
         }finally{
             medium.Free();Marshal.FreeHGlobal(desktop);
@@ -100,14 +109,21 @@ public static class LevelCheck {
         }
     }
     static void Key(byte key,bool release){keybd_event(key,(byte)MapVirtualKeyW(key,0),release?2u:0u,UIntPtr.Zero);}
-    public static bool Denied(int ime,int editor){
+    public static bool NoticeVisible(int ime,int editor,IntPtr original){
         var owner=FindWindow("ImeSolo.LocalEvaluation.Tray",null);
-        if(TrayPid()!=ime||ForegroundPid()!=editor||GetPropW(owner,"ImeSolo.PermissionBlocked")!=IntPtr.Zero)
+        return owner!=IntPtr.Zero && TrayPid()==ime && GetForegroundWindow()==original &&
+               ForegroundPid()==editor && GetPropW(owner,"ImeSolo.PermissionBlocked").ToInt64()==editor &&
+               IsWindowVisible(owner) && GetWindowRect(owner,out Rect rect) &&
+               rect.right-rect.left>1 && rect.bottom-rect.top>1;
+    }
+    public static bool Denied(int ime,int editor,IntPtr original){
+        var owner=FindWindow("ImeSolo.LocalEvaluation.Tray",null);
+        if(original!=GetForegroundWindow()||TrayPid()!=ime||ForegroundPid()!=editor||GetPropW(owner,"ImeSolo.PermissionBlocked")!=IntPtr.Zero)
             throw new Exception("Unexpected starting focus or stale refusal");
         try{Key(0xA4,false);Key(0x71,false);Thread.Sleep(115);}
         finally{Key(0x71,true);Key(0xA4,true);}
         for(int i=0;i<100;i++){
-            if(ForegroundPid()!=editor)throw new Exception("Foreground moved");
+            if(GetForegroundWindow()!=original||ForegroundPid()!=editor)throw new Exception("Foreground moved");
             if(GetPropW(owner,"ImeSolo.PermissionBlocked").ToInt64()==editor)return true;
             Thread.Sleep(25);
         }

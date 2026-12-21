@@ -9,12 +9,12 @@ if(!('DictationDesktop' -as [type])){Add-Type -Path "$PSScriptRoot/Desktop.cs"}
 $out=(Resolve-Path observations).Path
 $work=Join-Path $env:LOCALAPPDATA ('ImeSolo-IL-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $work
-$report=[ordered]@{pass=$false;scope='Kiro local document, offline, no chat or remote sign-in';cases=@();stage='preflight'}
+$report=[ordered]@{pass=$false;candidatePass=$false;baselinePass=$false;baselineOutcome='not-run';scope='Kiro local document, offline, no chat or remote sign-in';cases=@();stage='preflight'}
 function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[switch]$Denied) {
     $tmp=Join-Path $work $name
     $profileDir="$tmp\profile"
     $null=New-Item -Path "$profileDir\User" -ItemType Directory -Force
-    $record=[ordered]@{name=$name;expectedClient=$client;expectedEditor=$target;pass=$false;stage='prepare'}
+    $record=[ordered]@{name=$name;baseline=[bool]$Baseline;expectedClient=$client;expectedEditor=$target;pass=$false;stage='prepare'}
     $report.cases+=@($record)
     $desk=$app=$ide=$null
     try {
@@ -39,7 +39,15 @@ function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[sw
         $desk.checkOrb=$false
         if(!$Denied){$desk.OpenAudio()}
         $record.stage='start-ime'
-        $app=if($client -eq 8192){[LevelCheck]::Medium($exe,'')}else{Start-Process $exe -WorkingDirectory $tmp -PassThru}
+        if($client -eq 8192){
+            $app=[LevelCheck]::Medium($exe,'')
+        }else{
+            # Already high integrity. No runas verb or UAC interaction in this test.
+            if($report.harnessRid -ne 12288 -or $target -ne 12288 -or $Baseline){throw 'Unexpected restart scenario'}
+            $record.restartEntry='--restart-elevated'
+            $app=Start-Process $exe -WorkingDirectory $tmp -ArgumentList $record.restartEntry -PassThru
+        }
+        if($app.HasExited){throw 'ImeSolo exited before the initial integrity check'}
         $record.clientRid=[LevelCheck]::Integrity($app.Id)
         for($i=0;$i -lt 80 -and [LevelCheck]::TrayPid() -ne $app.Id -and !$app.HasExited;$i++){Start-Sleep -Milliseconds 100}
         if($app.HasExited){
@@ -66,17 +74,20 @@ function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[sw
         $desk.PrepareReview($editor,$fixture)
         Start-Sleep -Seconds 6
         if(![DictationDesktop]::ForegroundIs($editor,$fixture)){throw 'Kiro did not foreground the fixture'}
+        $editorWindow=[DictationDesktop]::GetForegroundWindow()
         $editorId=[LevelCheck]::ForegroundPid()
         $record.editorRid=[LevelCheck]::Integrity($editorId)
         $record.stage='integrity'
         if($record.clientRid -ne $client -or $record.editorRid -ne $target){throw 'Unexpected measured integrity pair'}
         if($Denied){
             $record.stage='hotkey-block'
-            $record.explicitRefusal=[LevelCheck]::Denied($app.Id,$editorId)
+            $record.explicitRefusal=[LevelCheck]::Denied($app.Id,$editorId,$editorWindow)
             Start-Sleep -Milliseconds 650
+            $record.noticeVisible=[LevelCheck]::NoticeVisible($app.Id,$editorId,$editorWindow)
+            $record.foregroundUnchanged=([DictationDesktop]::GetForegroundWindow() -eq $editorWindow)
             $record.documentUnchanged=[IO.File]::ReadAllText($doc) -ceq 'AB'
             $record.noDecoder=@(Get-Process -Id $app.Id -Module | Where-Object {$_.ModuleName -eq 'EdgeEsr.dll'}).Count -eq 0
-            if(!$record.explicitRefusal -or !$record.documentUnchanged -or !$record.noDecoder -or [LevelCheck]::ForegroundPid() -ne $editorId){
+            if(!$record.explicitRefusal -or !$record.noticeVisible -or !$record.foregroundUnchanged -or !$record.documentUnchanged -or !$record.noDecoder -or [LevelCheck]::ForegroundPid() -ne $editorId){
                 throw 'Expected explicit permission refusal before decoding'
             }
         }else{
@@ -104,6 +115,11 @@ function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[sw
     }catch{
         $record.error=$_.Exception.GetBaseException().Message.Replace($work,'<temporary>')
         $record.line=$_.InvocationInfo.ScriptLineNumber
+        if($app -and $app.HasExited){
+            $record.exitCode=$app.ExitCode
+            $record.earlyExit=$true
+        }
+        if($ide -and $ide.HasExited){$record.editorLaunchExitCode=$ide.ExitCode}
     }finally{
         if($desk){
             foreach($field in 'phase','audioMs','firstWriteMs','beforeStop','exact','caret','samples','overlaySamples','focusEvents','foregroundEvents'){
@@ -151,8 +167,16 @@ try {
     Run-Level 'medium-to-medium' 8192 8192
     Run-Level 'medium-to-high' 8192 12288 -Denied
     Run-Level 'high-to-high' 12288 12288
+    $report.candidatePass=($report.cases.Count -eq 3 -and @($report.cases | Where-Object {
+        $_.baseline -or !$_.pass -or $_.version -ne '1.8.0'
+    }).Count -eq 0)
     Run-Level 'baseline-1.7.0-medium-to-high' 8192 12288 -Baseline
-    $report.pass=($report.cases.Count -eq 4 -and @($report.cases | Where-Object {!$_.pass}).Count -eq 0)
+    $control=$report.cases[-1]
+    $report.baselinePass=($control.baseline -and $control.version -eq '1.7.0' -and $control.pass)
+    $report.baselineOutcome=if(!$report.baselinePass){"incomplete-$($control.stage)"}
+        elseif($control.missingText){'no-text'}
+        else{'text-delivered'}
+    $report.pass=($report.candidatePass -and $report.baselinePass -and $report.cases.Count -eq 4 -and @($report.cases | Where-Object {!$_.pass}).Count -eq 0)
     $report.stage='complete'
 }catch{
     $report.error=$_.Exception.GetBaseException().Message.Replace($work,'<temporary>')
