@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual','voice','levels','baseline','kiro','kirounc')]
+    [ValidateSet('legacy','two','extra','chrome','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual','voice','levels','baseline','kiro','kirounc')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -83,8 +83,9 @@ switch($Suite){
     'classic'   { & "$PSScriptRoot/classic.ps1"; return }
     'more'      { & "$PSScriptRoot/more.ps1"; return }
 }
+if($Suite -eq 'chrome'){$env:ORB_STILL='1'}
 function Invoke-LiveCase([string]$Test,[string]$Application,[string]$Label) {
-    $rounds=if($Suite -in 'two','extra'){'zh','en'}elseif($Suite -eq 'long'){'5min'}else{'default'}
+    $rounds=if($Suite -in 'two','extra','chrome'){'zh','en'}elseif($Suite -eq 'long'){'5min'}else{'default'}
     foreach($round in $rounds){
         $env:ORB_ENGLISH=if($round -eq 'en'){'1'}else{'0'}
         $suffix=if($round -eq 'default'){''}else{"-$round"}
@@ -130,7 +131,7 @@ if($Suite -in 'two','legacy','stress','rapid','long'){
      } catch { Write-Warning "RESULT $name FAIL $($_.Exception.Message)" }
     }
 }
-if($Suite -in 'legacy','extra'){
+if($Suite -in 'legacy','extra','chrome'){
     $editors=@{
       Notepad="$env:windir\System32\notepad.exe";
       Edge="${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe";
@@ -138,6 +139,7 @@ if($Suite -in 'legacy','extra'){
       Npp="$env:ProgramFiles\Notepad++\notepad++.exe"
     }
     foreach($name in 'Notepad','Edge','Chrome','Npp'){
+     if($Suite -eq 'chrome' -and $name -ne 'Chrome'){continue}
      try {
         if($name -eq 'Npp' -and !(Test-Path $editors[$name])){
             $meta=Invoke-RestMethod 'https://api.github.com/repos/notepad-plus-plus/notepad-plus-plus/releases/latest'

@@ -104,6 +104,10 @@ Host imeqa
     $deadline=[datetime]::UtcNow.AddSeconds(120)
     do {
         Start-Sleep -Milliseconds 600
+        if((Test-Path "$root\dialogs") -and ('login-offered' -in (Get-Content "$root\dialogs")) -and
+           !(Test-Path $events) -and [datetime]::UtcNow -gt $deadline.AddSeconds(-75)){
+            throw 'Kiro login required before the remote document was available'
+        }
         $last=Read-Probe | Select-Object -Last 1
         if([datetime]::UtcNow -gt $deadline){throw 'No active authenticated Kiro SSH document'}
     } until($last.focused -and !$last.dirty -and $last.text -ceq 'AB' -and [DictationDesktop]::ForegroundIs($editor,$name))

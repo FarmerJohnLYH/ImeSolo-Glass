@@ -36,6 +36,12 @@ public static class KiroDialog {
         if(GetWindowThreadProcessId(fg,out pid)!=0 && pid==id && fg!=w)return "other-kiro-window";
         return SetForegroundWindow(w)?"activated-fixture":"activation-denied";
     }
+    public static IntPtr ActiveModal(int id) {
+        var w=GetForegroundWindow();int owner;
+        if(w!=IntPtr.Zero && GetWindowThreadProcessId(w,out owner)!=0 && owner==id &&
+            IsWindowEnabled(w)&&IsWindowVisible(w))return w;
+        return IntPtr.Zero;
+    }
     public static bool Front(int id,int handle) {
         IntPtr w=GetForegroundWindow();int owner;
         return w!=IntPtr.Zero && w==(IntPtr)handle && GetWindowThreadProcessId(w,out owner)!=0 && owner==id;
@@ -54,14 +60,26 @@ Note 'watching'
 for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
     Start-Sleep -Milliseconds 1100
     try {
-        foreach($win in $auto::RootElement.FindAll($scope::Children,$owner)){
+        # A modal dialog is often a descendant of the disabled workbench.
+        # Inspect the actual foreground HWND separately. Never enable its owner.
+        $windows=@()
+        $modal=[KiroDialog]::ActiveModal($KiroId)
+        if($modal -ne [IntPtr]::Zero){
+            $active=$auto::FromHandle($modal)
+            $windows+=@($active)
+            Note 'kiro-front'
+        }
+        foreach($rootWindow in $auto::RootElement.FindAll($scope::Children,$owner)){
+            if($rootWindow.Current.NativeWindowHandle -ne $modal.ToInt64()){$windows+=@($rootWindow)}
+        }
+        foreach($win in $windows){
             $nodes=$win.FindAll($scope::Descendants,$controls)
             $trust=$null; $keyPrompt=$false; $hostPrompt=$false; $fixture=$false; $blocked=$false
             foreach($node in $nodes){
                 $item=$node.Current
                 $label=([string]$item.Name).Trim()
                 if($label -match '\bimeqa\b|127\.0\.0\.1'){$fixture=$true;Note 'fixture-name'}
-                if($label -match 'Sign in with|Sign in to Kiro|AWS Builder ID'){$blocked=$true; Note 'login-offered'}
+                if($label -match 'Sign in with|Sign in to Kiro|^Sign in$|AWS Builder ID|By signing in'){$blocked=$true; Note 'login-offered'}
                 if($label -match 'host key|fingerprint'){$keyPrompt=$true;Note 'host-key-message'}
                 if($label -match 'Trust.+Connect|Trust this remote host|Do you trust the remote host'){$hostPrompt=$true;Note 'host-trust'}
                 if($label -match 'Could not connect|Failed to connect|Unable to connect'){Note 'connection-error'}
@@ -85,6 +103,7 @@ for($i=0;$i -lt 120 -and !(Test-Path "$Root\stop-ui");++$i) {
             }
             if($hostPrompt -and $fixture -and !$keyPrompt -and !$blocked -and !$known['trust-attempt']){
                 $hwnd=$win.Current.NativeWindowHandle
+                if($hwnd -eq $modal.ToInt64()){Note 'trust-modal'}
                 if(![KiroDialog]::Front($KiroId,$hwnd)){
                     Note 'trust-not-front'
                     if(!$known['tried-activate']){

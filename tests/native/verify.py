@@ -12,6 +12,7 @@ def rounds(*apps):
 
 SUITES = {
     "two": rounds("Code", "Kiro"),
+    "chrome": rounds("Chrome"),
     "extra": rounds("Notepad", "Edge", "Chrome", "Npp"),
     "editors": ("Insiders", "VSCodium"),
     "classic": ("SciTE", "Notepad4", "Notepad3", "Notepad2", "AkelPad", "WordPad"),

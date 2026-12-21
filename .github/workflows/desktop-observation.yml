@@ -5,7 +5,7 @@ on:
       suite:
         type: choice
         description: Run on isolated Windows desktops
-        options: [release, voice, levels, baseline, kiro, kirounc, two, shortcuts, route, long, selfcheck, extra, rapid, stress, editors, classic, web, firefox, office, more]
+        options: [release, voice, levels, baseline, kiro, kirounc, two, shortcuts, route, long, selfcheck, extra, chrome, followup, rapid, stress, editors, classic, web, firefox, office, more]
         default: release
 permissions:
   contents: read
@@ -28,7 +28,12 @@ jobs:
           python3 -B tests/native/route-tests.py
       - name: Build from source and compile Windows probes
         run: |
-          sudo apt-get update
+          # The cross compiler is in Ubuntu. Optional SDK feeds are unrelated to this build.
+          if test -s /etc/apt/sources.list.d/ubuntu.sources; then
+            sudo apt-get -o Dir::Etc::sourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          else
+            sudo apt-get update
+          fi
           sudo apt-get install -y --no-install-recommends g++-mingw-w64-i686-posix
           bash tests/build-windows.sh
       - uses: actions/upload-artifact@v4
@@ -44,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long","extra","levels"]' || format('["{0}"]', inputs.suite)) }}
+        suite: ${{ fromJSON(inputs.suite == 'followup' && '["chrome","kiro"]' || inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long","extra","levels"]' || format('["{0}"]', inputs.suite)) }}
     runs-on: windows-2022
     timeout-minutes: 22
     env:

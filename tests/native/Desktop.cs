@@ -151,6 +151,9 @@ public sealed class DictationDesktop : IDisposable {
                 mouse_event(2,0,0,0,UIntPtr.Zero);
                 try{Thread.Sleep(35);}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}
                 clickedEnglish=true;
+                // Separate a deliberate, stationary click from the existing
+                // rapid move-away test. Verify both without a second click.
+                if(Environment.GetEnvironmentVariable("ORB_STILL")=="1")Thread.Sleep(300);
             } finally {Check(SetCursorPos(mouse.X,mouse.Y),"cannot restore cursor after orb click");}
             for(int i=0;i<30;i++){
                 Thread.Sleep(60);
