@@ -44,7 +44,9 @@ try {
     Progress-Stage 'openssh'
     $path=$root.Replace('\','/')
     @"
-Host imeqa
+Host imeqa-sink
+  RemoteCommand stty -icanon min 1 time 0 && exec cat > /home/imeqa/fixture/terminal.txt
+Host imeqa imeqa-sink
   HostName 127.0.0.1
   Port $port
   User imeqa
@@ -71,19 +73,17 @@ Host imeqa
     # One-purpose test profile. A real shortcut opens the terminal. There is
     # no extension, shell input API or programmatic text entry in this test.
     $null=New-Item -ItemType Directory "$profileDir\User",$ext -Force
-    $sink='stty -icanon min 1 time 0 && exec cat > /home/imeqa/fixture/terminal.txt'
     $profileName='ImeSolo SSH fixture'
     $profiles=@{}
-    $profiles[$profileName]=@{path=$ssh;args=@('-tt','-F',$conf,'imeqa',$sink)}
+    $profiles[$profileName]=@{path=$ssh;args=@('-tt','-F',$conf,'imeqa-sink')}
     @{'security.allowedUNCHosts'=@('wsl$');'window.title'='${activeEditorShort} - Kiro';
       'workbench.startupEditor'='none';'files.autoSave'='afterDelay';'files.autoSaveDelay'=100;
       'files.insertFinalNewline'=$false;'editor.formatOnSave'=$false;'git.enabled'=$false;
       'update.mode'='none';'telemetry.telemetryLevel'='off';
+      'terminal.integrated.cwd'=$root;'terminal.integrated.enablePersistentSessions'=$false;
       'terminal.integrated.shellIntegration.enabled'=$false;'terminal.integrated.profiles.windows'=$profiles;
       'terminal.integrated.defaultProfile.windows'=$profileName} |
           ConvertTo-Json -Depth 8 | Set-Content "$profileDir\User\settings.json" -Encoding utf8NoBOM
-    '[{"key":"ctrl+f6","command":"workbench.action.terminal.new"}]' |
-        Set-Content "$profileDir\User\keybindings.json" -Encoding utf8NoBOM
     Progress-Stage 'open-unc'
     $arg='--user-data-dir "{0}" --extensions-dir "{1}" --new-window --disable-extensions --disable-gpu --skip-welcome --skip-release-notes "{2}"' -f $profileDir,$ext,"$linux\$name"
     $ide=Start-Process $editor -ArgumentList $arg -PassThru
@@ -113,16 +113,43 @@ Host imeqa
     $report.remoteConfirmed=($report.after -ceq ('A'+$report.expected+'7B')) -and ($report.after -ceq $report.file.actual)
     $report.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $root
     Progress-Stage 'terminal'
-    Add-Type -AssemblyName System.Windows.Forms
+    # Use the physical Ctrl+Shift+backtick built-in shortcut. Sending text via
+    # SendKeys can use a different key for backtick in a non-US input method.
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class KiroTerminalChord {
+    [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+    public static void Open(bool create) {
+        keybd_event(0xa2,0x1d,0,UIntPtr.Zero);
+        if (create) keybd_event(0xa0,0x2a,0,UIntPtr.Zero);
+        try {
+            keybd_event(0xc0,0x29,0,UIntPtr.Zero);
+            System.Threading.Thread.Sleep(45);
+        } finally {
+            keybd_event(0xc0,0x29,2,UIntPtr.Zero);
+            if (create) keybd_event(0xa0,0x2a,2,UIntPtr.Zero);
+            keybd_event(0xa2,0x1d,2,UIntPtr.Zero);
+        }
+    }
+}
+'@
     if((Test-Path "$linux\terminal.txt") -or ![DictationDesktop]::ForegroundIs($editor,$name)){
         throw 'Stale terminal sink or wrong Kiro editor'
     }
-    [Windows.Forms.SendKeys]::SendWait('^{F6}')
-    $deadline=[datetime]::UtcNow.AddSeconds(24)
-    while(!(Test-Path "$linux\terminal.txt")){
-        if([datetime]::UtcNow -gt $deadline){throw 'OpenSSH terminal sink missing'}
-        Start-Sleep -Milliseconds 350
+    foreach($create in $true,$false){
+        if(![DictationDesktop]::ForegroundIs($editor,$name)){throw 'Wrong Kiro foreground before terminal shortcut'}
+        $report.terminalShortcut=if($create){'Ctrl+Shift+backtick'}else{'Ctrl+backtick'}
+        [KiroTerminalChord]::Open($create)
+        $deadline=[datetime]::UtcNow.AddSeconds(14)
+        while(!(Test-Path "$linux\terminal.txt") -and [datetime]::UtcNow -lt $deadline){
+            Start-Sleep -Milliseconds 350
+        }
+        $report.terminalSSHProcess=[bool](Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" |
+            Where-Object {$_.CommandLine -like "*$conf*" -and $_.CommandLine -like '*imeqa-sink*'})
+        if($report.terminalSSHProcess -or (Test-Path "$linux\terminal.txt")){break}
     }
+    if(!(Test-Path "$linux\terminal.txt")){throw 'OpenSSH terminal sink missing'}
     Start-Sleep 1
     $report.terminal=Invoke-KiroTerminal $null $editor $name $app $wav "$linux\terminal.txt" -Offline
     $report.terminalSSH=Read-KiroRemote 'terminal.txt'
