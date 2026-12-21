@@ -74,8 +74,8 @@ function Confirm-Panel([string]$Name,[IntPtr]$Existing=[IntPtr]::Zero) {
     $elapsed=$clock.ElapsedMilliseconds
     Start-Sleep -Milliseconds 500
     Confirm-SingleInstance
-    if(![StartupProbe]::Visible($panel) -or ($Existing -ne [IntPtr]::Zero -and $Existing -ne $panel)){
-        throw 'Settings flashed, disappeared or was duplicated'
+    if(![StartupProbe]::Visible($panel) -or ![StartupProbe]::Foreground($panel) -or ($Existing -ne [IntPtr]::Zero -and $Existing -ne $panel)){
+        throw 'Settings disappeared, remained in background or was duplicated'
     }
     $report.cases+=[ordered]@{name=$Name;visibleMs=$elapsed;owner=$app.Id;window=$panel.ToInt64();
         foreground=[StartupProbe]::Foreground($panel);singleInstance=$true;visible=$true}
@@ -100,6 +100,9 @@ function Stop-Owner {
     if(!$app.WaitForExit(5000) -or $app.ExitCode -ne 0){throw 'App did not exit cleanly'}
 }
 try {
+    # Keep the runner console and its diagnostics out of the screenshots.
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Start-Sleep -Milliseconds 800
     $report.stage='cold'
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $app=Start-Process -FilePath $exe -WorkingDirectory $dir -PassThru
