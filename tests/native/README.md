@@ -1,12 +1,12 @@
 # 讯飞输入法与听写浮窗回归
 
-[1.8.0 权限、焦点及远程回归](results/1.8.0-Windows.md) · [1.7.0 历史记录](results/1.7.0-Windows.md) · [1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
+[1.8.0 RC2 停止听写专项](results/1.8.0-rc.2.md) · [1.8.0 权限、焦点及远程回归](results/1.8.0-Windows.md) · [1.7.0 历史记录](results/1.7.0-Windows.md) · [1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
 
 只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
 
 ## 复跑
 
-1. 在 Actions 打开 [ImeSolo portable regression](../../.github/workflows/desktop-observation.yml)，选择 **Run workflow**。选择 `release` 会在七台独立机器上运行 `selfcheck`、`two`、`shortcuts`、`route`、`long`、`extra`、`levels`。也可以单独选组。工作流只接受手动触发。
+1. 在 Actions 打开 [ImeSolo portable regression](../../.github/workflows/desktop-observation.yml)，选择 **Run workflow**。选择 `release` 会在九台独立机器上运行 `selfcheck`、`two`、`shortcuts`、`route`、`long`、`extra`、`levels`、`micstop`、`micnative`。`stop` 还会跑 `rapid`。也可以单独选组。工作流只接受手动触发。
 2. 发布回归先执行 `python tools/portable.py --check`，校验归档结构并逐字节对照 1.7.0 的 15 个听写运行文件。Linux 从源码编译、运行单元测试并生成辅助测试程序。Windows 解压仓库中的 1.8.0 便携包，实际运行包内程序。若要验证尚未打包的源码或补充用例，可使用 [扩展测试模板](desktop.yml.example)，该模板将解压后的主程序和外观工具换成现场编译的版本。
 3. 下载该次的 observations 压缩包。检查每个 JSON、六阶段 PNG 及下方验收结果。测试前请核对工作流运行的提交、二进制 SHA-256 和软件版本。获取最新版编辑器时版本可能变化，下载、验签、启动或授权界面阻塞均须另记。
 4. 只复查已有证据时，解压到本地，使用 Python 3.10 或更新版运行下列命令。校验器仅用标准库，报告目录须包含同一次运行的 vendor.json、vendor-committed.png、目标 JSON 和截图。失败和缺测的返回值均非零。
@@ -24,6 +24,20 @@ python -B tests/native/test_verify.py -v
 ./tests/native/matrix.ps1 -Suite stress
 python tests/native/verify.py stress observations
 if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
+```
+
+## 停止收音与转写
+
+- `micstop`（离线）与 `micnative`（原版）使用真实 Windows 记事本和 VB-CABLE，依次测 Alt + F2、Esc、快速切换、外部强制隐藏、正常退出、强制结束测试进程。运行过程中不打开其他录音程序。
+- 正常结束时先用中文录音确认上屏。各项都在第一次发现浮窗消失后重放录音，播放后再等 2.6 秒。每次采样读取默认输入端点全部 WASAPI 会话、浮窗状态、文档全文、焦点和原版面板。测试只读取隔离测试文档，不保存音频。
+- 普通停止在「转写中」或隐藏时不得采到活动录音会话。强制隐藏或杀进程由外部发起，允许 750 毫秒释放，记录实际值。浮窗消失后不允许再改文档，静音后不允许复开。原版启动的瞬时失焦单独计数，停止前和重放后都必须聚焦在原编辑框。
+- `bash test.sh` 在 Linux 上用模拟 WinMM 和真实 Worker 线程，覆盖开麦前、模型加载、首块处理时结束与取消，并检查尾音不会重复。
+
+用对应便携包内的 ImeSolo.exe 复核两份原始记录。验证脚本只读取文件，不启动被测程序。
+
+```sh
+python tests/native/mic-stop-verify.py observations/mic-stop-local.json pack/ImeSolo/ImeSolo.exe local
+python tests/native/mic-stop-verify.py observations/mic-stop-native.json pack/ImeSolo/ImeSolo.exe native
 ```
 
 ## 1.8.0 升级回归

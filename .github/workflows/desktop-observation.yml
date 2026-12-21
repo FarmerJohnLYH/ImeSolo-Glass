@@ -27,6 +27,7 @@ jobs:
           python3 -B tests/native/test_verify.py
           python3 -B tests/native/route-tests.py
           python3 -B tests/native/levels-tests.py
+          python3 -B tests/native/mic-stop-tests.py
       - name: Build from source and compile Windows probes
         run: |
           # The cross compiler is in Ubuntu. Optional SDK feeds are unrelated to this build.
@@ -88,8 +89,7 @@ jobs:
             switch ($env:SUITE) {
               { $_ -in 'micstop','micnative' } {
                 $mode=if ($env:SUITE -eq 'micnative') {'native'} else {'local'}
-                $report=Get-Content "observations/mic-stop-$mode.json" -Raw | ConvertFrom-Json
-                if (!$report.pass -or $report.cases.Count -ne 6 -or $report.exeSha -ne (Get-FileHash build/ImeSolo.exe).Hash) { throw 'Microphone stop verification failed' }
+                python -B tests/native/mic-stop-verify.py "observations/mic-stop-$mode.json" build/ImeSolo.exe $mode
               }
               'levels'    { python -B tests/native/levels-verify.py observations/levels.json build/ImeSolo.exe }
               'baseline'  { if (!(Get-Content observations/levels.json -Raw | ConvertFrom-Json).pass) { throw 'Legacy control incomplete' } }
