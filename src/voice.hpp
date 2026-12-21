@@ -41,7 +41,15 @@ class NativeVoice {
     HWINEVENTHOOK hook{};
     static inline NativeVoice* current{};
     ULONGLONG started=0,stopping=0,hidden=0;
-    HWND foreground{};
+    HWND foreground{},closing{};
+    void requestClose(bool force=false){
+        if(!stopping||!owned(panel)||closing==panel)return;
+        // iFlyVoice rewrites the last phrase synchronously on WM_CLOSE.
+        // An Alt still held at this point can open the editor's menu and
+        // consume that final word. Never synthesize modifier releases.
+        if(!force && Target::modified() && GetTickCount64()-stopping<750)return;
+        if(PostMessageW(panel,WM_CLOSE,0,0))closing=panel;
+    }
     static void CALLBACK onShow(HWINEVENTHOOK h,DWORD,HWND w,LONG id,LONG,DWORD,DWORD){
         if(current&&current->hook==h&&id==OBJID_WINDOW&&w)current->observe(w);
     }
@@ -64,7 +72,7 @@ class NativeVoice {
         if(!wcscmp(title,L"语音悬浮窗")){
             if(panel!=w){
                 art.release();frame.release();panel=w;
-                if(stopping)PostMessageW(panel,WM_CLOSE,0,0);
+                requestClose();
             }
             frame.apply(panel,pid);
         }
@@ -87,7 +95,7 @@ class NativeVoice {
         hook=nullptr;
         art.release();frame.release();
         if(process)CloseHandle(process);
-        process=nullptr;panel=nullptr;pid=0;hidden=stopping=started=0;
+        process=nullptr;panel=closing=nullptr;pid=0;hidden=stopping=started=0;
     }
 public:
     static constexpr UINT_PTR timer=41;
@@ -120,7 +128,7 @@ public:
     void stop(){
         if(!active()||stopping)return;
         stopping=GetTickCount64();
-        if(owned(panel))PostMessageW(panel,WM_CLOSE,0,0);
+        requestClose();
     }
     const wchar_t* tick(HWND host){
         if(!process)return nullptr;
@@ -139,11 +147,12 @@ public:
             if(!hidden)hidden=now;
             if(now-hidden>=700){clear();return nullptr;}
         }
-        if((stopping&&now-stopping>3200)||(!panel&&now-started>9000)){
+        requestClose();
+        if((stopping&&now>stopping+3200)||(!panel&&now-started>9000)){
             clear();return L"请在讯飞原版窗口检查语音状态";
         }
         return nullptr;
     }
-    void close(){stop();clear();}
+    void close(){stop();requestClose(true);clear();}
     ~NativeVoice(){close();}
 };
