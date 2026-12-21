@@ -56,6 +56,7 @@ class App {
     bool recording = false, finishing = false, escape = false;
     // Keep Esc registered through the release that ended this recording.
     // Unregistering on worker completion can split a press across two clients.
+    static constexpr UINT_PTR trayRetry=42;
     static constexpr UINT releaseEscId=6;
     void releaseEsc(){
         if(escape&&!recording&&(GetAsyncKeyState(VK_ESCAPE)&0x8000)){
@@ -150,8 +151,8 @@ class App {
         auto flags = recording ? MF_GRAYED : MF_ENABLED;
         AppendMenuW(m, MF_GRAYED, 0, caption.c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\\t"+keys.label()).c_str());
-        AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
+        if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\t"+keys.label()).c_str());
+        if(!voice.active())AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         bool installed=!ifly::folder().empty();
@@ -190,10 +191,6 @@ class App {
             return;
         }
         if(id==selectVoice){if(!recording)selectNative();return;}
-        if(id==stockVoice){
-            if(!recording&&!orb.stockVoice())notify(L"请先切换到讯飞输入法");
-            return;
-        }
         if(auto arg=ifly::args(id)){
             if(recording)return;
             if(auto error=launchSettings(arg)){
@@ -227,7 +224,7 @@ class App {
             hide();
             syncPanel();
             if (!(id==shortcutTest?keys.showTest():keys.show())) notify(L"无法打开增强设置");
-        } else if (id == local) {
+        } else if (id == local || id == stockVoice) {
             resetPending();
             Target target;
             RemovePropW(hud.hwnd,L"ImeSolo.PermissionBlocked");
@@ -237,8 +234,8 @@ class App {
                 return;
             }
             if(!target.accepts()){notify(L"请先把光标放到可输入文字的位置");return;}
-            if(preferNative){
-                if(auto error=voice.begin(hud.hwnd)){notify(error);return;}
+            if(preferNative||id==stockVoice){
+                if(auto error=voice.begin(hud.hwnd,target)){notify(error);return;}
             }else{
                 stream.begin();
                 worker.begin(hud.hwnd,stream.live.target.native);
@@ -279,7 +276,7 @@ class App {
   public:
         LRESULT dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == restartTaskbar && restartTaskbar) {
-            Shell_NotifyIconW(NIM_ADD, &tray);
+            if(Shell_NotifyIconW(NIM_ADD, &tray))KillTimer(w,trayRetry);
             return 0;
         }
         if (msg == Worker::started) {
@@ -340,7 +337,7 @@ class App {
             if(!Shell_NotifyIconW(NIM_ADD,&tray)){
                 // The shell can start late or run at another integrity level.
                 // Keep the registered shortcut usable and retry without activating a window.
-                SetTimer(w,42,5000,nullptr);
+                SetTimer(w,trayRetry,5000,nullptr);
             }
             orb.start(w);
             if (!keys.start(w)) {
@@ -378,14 +375,19 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
-            if(wp==42){
-                if(Shell_NotifyIconW(NIM_ADD,&tray)||Shell_NotifyIconW(NIM_MODIFY,&tray))KillTimer(w,42);
-                else SetTimer(w,42,60000,nullptr);
+            if(wp==trayRetry){
+                if(Shell_NotifyIconW(NIM_ADD,&tray)||Shell_NotifyIconW(NIM_MODIFY,&tray))KillTimer(w,trayRetry);
+                else SetTimer(w,trayRetry,60000,nullptr);
                 return 0;
             }
             if(wp==NativeVoice::timer){
                 if(!voice.active())return 0;
                 auto error=voice.tick(w);
+                if(voice.finishing()&&!finishing){
+                    finishing=true;
+                    if(showHud)hud.listen(L"",true);
+                    refresh();
+                }
                 if(!voice.active()){
                     KillTimer(w,NativeVoice::timer);
                     recording=finishing=false;releaseEsc();hide();refresh();

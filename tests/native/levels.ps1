@@ -125,8 +125,8 @@ function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[sw
 try {
     $report.harnessRid=[LevelCheck]::Integrity($PID)
     $report.mediumMode='local restricted child at medium integrity, original group ACLs'
-    $shellId=[LevelCheck]::ShellPid()
-    if($shellId){$report.shellRid=[LevelCheck]::Integrity($shellId)}
+    $desktopPid=[LevelCheck]::ShellPid()
+    if($desktopPid){$report.shellRid=[LevelCheck]::Integrity($desktopPid)}
     if($report.harnessRid -ne 12288){throw 'No high-integrity test desktop. Matrix unavailable.'}
     $wav=(Resolve-Path speech.wav).Path
     $report.wav=(Get-FileHash $wav).Hash

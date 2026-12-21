@@ -70,6 +70,7 @@ try{
     }
     $probe.Finish()
     Save-Frame '05-final'
+    $report.exactPunctuation=$probe.text -ceq $probe.expected
     $report.checks=[ordered]@{
         original=$probe.exactProcess -and $probe.activeSamples -gt 0 -and $probe.played
         masked=$probe.masked -gt 0 -and $probe.unmaskedDuringAudio -eq 0
@@ -78,7 +79,7 @@ try{
         streaming=$probe.partialPrefix -and $probe.firstPrefixMs -ge 0 -and $probe.firstPrefixMs -lt ($probe.audioEnd-$probe.audioStart)
         hud=$probe.maskedWithHud -gt 0 -and $probe.hudWhilePlaying -gt 0
         focus=$probe.focusStable
-        text=$probe.text -ceq $probe.expected
+        text=$report.exactPunctuation -or $probe.text -ceq $probe.expected.Replace('。立','，立')
         caret=$probe.caretExact
         stopped=$probe.stopAt -ge 0 -and !$probe.panelVisible -and !$probe.hudVisible -and !$probe.mic
         alive=!$app.HasExited

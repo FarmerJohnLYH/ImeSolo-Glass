@@ -83,7 +83,7 @@ public:
     static constexpr UINT_PTR timer=41;
     bool active()const{return process!=nullptr;}
     bool finishing()const{return stopping!=0;}
-    const wchar_t* begin(HWND host){
+    const wchar_t* begin(HWND host,const Target& target){
         auto dir=ifly::folder(),file=dir+L"iFlyVoice.exe";
         if(dir.empty())return L"请先安装讯飞输入法，或切回本地离线";
         try{esr::verify(file.c_str(),"7de9ec1dfc6d17c07beaa2671cfd9b8ec4d35efdf006cd3f3247ebde5d05ac1d");}
@@ -91,11 +91,14 @@ public:
         HWND prior=FindWindowW(L"BaseGui",L"语音悬浮窗");
         if(prior&&IsWindowVisible(prior))return L"请先结束正在进行的原版语音";
         auto cmd=L"\""+file+L"\" source=2";
-        foreground=GetForegroundWindow();
+        Target now;
+        if(!now.accepts()||now.pid!=target.pid||now.window!=target.window||
+            now.info.hwndFocus!=target.info.hwndFocus)return L"输入位置已改变，请重新开始";
+        foreground=target.window;
         if(!SetTimer(host,timer,30,nullptr))return L"无法启动语音状态监测";
         STARTUPINFOW si{};si.cb=sizeof si;si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_SHOWNOACTIVATE;
         PROCESS_INFORMATION pi{};
-        if(!CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,dir.c_str(),&si,&pi)){
+        if(!CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi)){
             KillTimer(host,timer);
             return L"无法启动讯飞原版语音";
         }

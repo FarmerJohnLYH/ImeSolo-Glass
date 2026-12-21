@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(inputs.suite == 'startup' && '["voice","hidden"]' || inputs.suite == 'trial' && '["voice","levels"]' || inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long"]' || format('["{0}"]', inputs.suite)) }}
+        suite: ${{ fromJSON(inputs.suite == 'startup' && '["voice","hidden"]' || inputs.suite == 'trial' && '["voice","levels","kiro"]' || inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long"]' || format('["{0}"]', inputs.suite)) }}
     runs-on: windows-2022
     timeout-minutes: 22
     env:

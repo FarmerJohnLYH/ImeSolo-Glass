@@ -54,7 +54,7 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
             Check(dt<audioMs+5000,"VB-CABLE playback stalled");
         } while((((WaveHeader)Marshal.PtrToStructure(header,typeof(WaveHeader))).flags&1)==0);
         stockSeen|=StockRunning();
-        Delay(200);
+        Delay(1800);
         Stage("stop");stopMs=clock.ElapsedMilliseconds-at;
         Chord(0xa4,0x71,120);stopped=true;
         Stage("final");

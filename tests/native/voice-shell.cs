@@ -26,6 +26,7 @@ public sealed partial class VoiceShellProbe {
     IntPtr tray,fgHook,focusHook;
     Pt mouse;
     WinEvent callback;
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassNameW(IntPtr w,System.Text.StringBuilder name,int size);
     int shellId;
     string voicePath,previous;
     long poll;
@@ -72,7 +73,8 @@ public sealed partial class VoiceShellProbe {
             else if(id==0x8005&&w!=IntPtr.Zero&&w!=edit&&w!=note&&
                     (Owner(w)==shellId||Owner(w)==processId))focusLost++;
             else return;
-            Log("event="+id+" owner="+Owner(w));
+            var cls=new System.Text.StringBuilder(96); GetClassNameW(w,cls,96);
+            Log("event="+id+" owner="+Owner(w)+" cls="+cls+" handle="+w+" exstyle="+GetWindowLongW(w,-20).ToString("X")+" t="+time);
         };
         fgHook=SetWinEventHook(3,4,IntPtr.Zero,callback,0,0,0);
         focusHook=SetWinEventHook(0x8005,0x8005,IntPtr.Zero,callback,0,0,0);
