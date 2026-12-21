@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','chrome','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual','voice','levels','baseline','kiro','kirounc')]
+    [ValidateSet('legacy','two','extra','chrome','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual','voice','levels','baseline','kiro','kirounc','micstop','micnative')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -51,7 +51,7 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:CHECK_ORB='1'
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
-    if($Suite -in 'route','cloud','ssh','display','dual','shortcuts','voice','levels','baseline','kiro','kirounc'){$env:USE_VENDOR='1'}
+    if($Suite -in 'route','cloud','ssh','display','dual','shortcuts','voice','levels','baseline','kiro','kirounc','micstop','micnative'){$env:USE_VENDOR='1'}
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60
     $vendorState=Get-Content -Raw ./observations/vendor.json | ConvertFrom-Json
     if($vendorState.stage -ne 'pass' -or !$vendorState.registered -or !$vendorState.typed){
@@ -60,11 +60,13 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:USE_VENDOR='1'
 }
 
-if($Suite -in 'voice','kiro'){
+if($Suite -in 'voice','kiro','micnative'){
     try { & "$PSScriptRoot/voice-streaming.ps1" }
     catch {Write-Warning "Streaming setting not confirmed: $($_.Exception.Message)"}
 }
 switch($Suite){
+    'micstop'   { & "$PSScriptRoot/mic-stop.ps1"; return }
+    'micnative' { & "$PSScriptRoot/mic-stop.ps1" -Native; return }
     'voice'     { & "$PSScriptRoot/voice-shell.ps1"; return }
     'baseline'  { & "$PSScriptRoot/levels.ps1" -IncludeBaseline; return }
     'levels'    { & "$PSScriptRoot/levels.ps1"; return }

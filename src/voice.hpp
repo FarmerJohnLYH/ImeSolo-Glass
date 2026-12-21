@@ -2,6 +2,8 @@
 #include "runtime.hpp"
 #include "input.hpp"
 #include "window_clip.hpp"
+#include <tlhelp32.h>
+#include <vector>
 
 // Query the two process tokens without changing privileges or sending test keys.
 namespace privilege {
@@ -35,19 +37,76 @@ inline Access access(DWORD pid){
 // keyboard focus or write any of the recognized text from this process.
 class NativeVoice {
     DWORD pid{};
-    HANDLE process{};
+    HANDLE process{},job{};
+    // A second instance can forward its command to an existing server. Do
+    // not adopt or stop an independent session, even if its panel is hidden.
+    static bool existingVoice(){
+        DWORD session;
+        if(!ProcessIdToSessionId(GetCurrentProcessId(),&session))return true;
+        HANDLE list=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0);
+        if(list==INVALID_HANDLE_VALUE)return true;
+        PROCESSENTRY32W item{};item.dwSize=sizeof item;
+        bool found=false;
+        for(BOOL ok=Process32FirstW(list,&item);ok;ok=Process32NextW(list,&item)){
+            DWORD owner;
+            if(!_wcsicmp(item.szExeFile,L"iFlyVoice.exe") &&
+               ProcessIdToSessionId(item.th32ProcessID,&owner)&&owner==session){found=true;break;}
+        }
+        CloseHandle(list);
+        return found;
+    }
+    // The kernel attaches the private job at process creation. No interval
+    // exists in which a crashing shell can leave a recorder outside the job.
+    bool launch(const wchar_t* file,wchar_t* cmd,const wchar_t* dir){
+        SIZE_T bytes=0;
+        InitializeProcThreadAttributeList(nullptr,1,0,&bytes);
+        if(!bytes)return false;
+        std::vector<BYTE> storage(bytes);
+        job=CreateJobObjectW(nullptr,nullptr);
+        if(!job)return false;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if(!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof limits))return false;
+        STARTUPINFOEXW si{};
+        si.StartupInfo.cb=sizeof si;
+        si.StartupInfo.dwFlags=STARTF_USESHOWWINDOW;
+        si.StartupInfo.wShowWindow=SW_SHOWNOACTIVATE;
+        si.lpAttributeList=reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+        if(!InitializeProcThreadAttributeList(si.lpAttributeList,1,0,&bytes))return false;
+        PROCESS_INFORMATION pi{};
+        BOOL ok=UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                    &job,sizeof job,nullptr,nullptr) &&
+                CreateProcessW(file,cmd,nullptr,nullptr,FALSE,CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,
+                               nullptr,dir,&si.StartupInfo,&pi);
+        DeleteProcThreadAttributeList(si.lpAttributeList);
+        if(!ok)return false;
+        CloseHandle(pi.hThread);
+        process=pi.hProcess;pid=pi.dwProcessId;
+        return true;
+    }
+    bool exited()const{
+        if(WaitForSingleObject(process,0)!=WAIT_OBJECT_0)return false;
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
+        return QueryInformationJobObject(job,JobObjectBasicAccountingInformation,&info,sizeof info,nullptr)
+            &&info.ActiveProcesses==0;
+    }
+    void abortSession(){
+        if(!TerminateJobObject(job,ERROR_CANCELLED))
+            TerminateProcess(process,ERROR_CANCELLED); // only our own child handle
+    }
     HWND panel{};
     WindowClip frame,art;
     HWINEVENTHOOK hook{};
     static inline NativeVoice* current{};
-    ULONGLONG started=0,stopping=0,hidden=0;
+    ULONGLONG started=0,stopping=0;
+    bool visible=false,failedStart=false;
     HWND foreground{},closing{};
-    void requestClose(bool force=false){
+    void requestClose(){
         if(!stopping||!owned(panel)||closing==panel)return;
         // iFlyVoice rewrites the last phrase synchronously on WM_CLOSE.
         // An Alt still held at this point can open the editor's menu and
         // consume that final word. Never synthesize modifier releases.
-        if(!force && Target::modified() && GetTickCount64()-stopping<750)return;
+        if(Target::modified() && GetTickCount64()-stopping<180)return;
         if(PostMessageW(panel,WM_CLOSE,0,0))closing=panel;
     }
     static void CALLBACK onShow(HWINEVENTHOOK h,DWORD,HWND w,LONG id,LONG,DWORD,DWORD){
@@ -95,7 +154,9 @@ class NativeVoice {
         hook=nullptr;
         art.release();frame.release();
         if(process)CloseHandle(process);
-        process=nullptr;panel=closing=nullptr;pid=0;hidden=stopping=started=0;
+        if(job)CloseHandle(job);
+        job=process=nullptr;panel=closing=nullptr;pid=0;stopping=started=0;
+        visible=failedStart=false;
     }
 public:
     static constexpr UINT_PTR timer=41;
@@ -106,21 +167,17 @@ public:
         if(dir.empty())return L"请先安装讯飞输入法，或切回本地离线";
         try{esr::verify(file.c_str(),"7de9ec1dfc6d17c07beaa2671cfd9b8ec4d35efdf006cd3f3247ebde5d05ac1d");}
         catch(...){return L"请检查原版语音组件，当前适配 3.0.1756";}
-        HWND prior=FindWindowW(L"BaseGui",L"语音悬浮窗");
-        if(prior&&IsWindowVisible(prior))return L"请先结束正在进行的原版语音";
+        if(active()||existingVoice())return L"请先结束正在运行的讯飞原版语音";
         auto cmd=L"\""+file+L"\" source=2";
         Target now;
         if(!now.accepts()||now.pid!=target.pid||now.window!=target.window||
             now.info.hwndFocus!=target.info.hwndFocus)return L"输入位置已改变，请重新开始";
         foreground=target.window;
         if(!SetTimer(host,timer,30,nullptr))return L"无法启动语音状态监测";
-        STARTUPINFOW si{};si.cb=sizeof si;si.dwFlags=STARTF_USESHOWWINDOW;si.wShowWindow=SW_SHOWNOACTIVATE;
-        PROCESS_INFORMATION pi{};
-        if(!CreateProcessW(file.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,dir.c_str(),&si,&pi)){
-            KillTimer(host,timer);
-            return L"无法启动讯飞原版语音";
+        if(!launch(file.c_str(),cmd.data(),dir.c_str())){
+            KillTimer(host,timer);clear();
+            return L"无法安全启动原版语音，请使用本地离线";
         }
-        CloseHandle(pi.hThread);process=pi.hProcess;pid=pi.dwProcessId;
         started=GetTickCount64();current=this;
         hook=SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_SHOW,nullptr,onShow,pid,0,WINEVENT_OUTOFCONTEXT);
         return nullptr;
@@ -128,31 +185,47 @@ public:
     void stop(){
         if(!active()||stopping)return;
         stopping=GetTickCount64();
-        requestClose();
+        // Stopping during bootstrap must not wait for a microphone to open.
+        if(!owned(panel))abortSession();
+        else requestClose();
     }
     const wchar_t* tick(HWND host){
         if(!process)return nullptr;
         auto now=GetTickCount64();
-        if(WaitForSingleObject(process,0)!=WAIT_TIMEOUT){
-            bool seen=panel!=nullptr;clear();
-            return seen?nullptr:L"原版语音未启动，请检查讯飞设置";
+        if(exited()){
+            bool failed=failedStart||(!panel&&!stopping);clear();
+            return failed?L"原版语音未启动，请检查讯飞设置":nullptr;
         }
         if(!owned(panel))observe(FindWindowW(L"BaseGui",L"语音悬浮窗"));
         else if(IsWindowVisible(panel))observe(panel);
-        if(owned(panel)&&IsWindowVisible(panel)){
-            hidden=0;
-            if(now-started>1300)SetTimer(host,timer,130,nullptr);
+        const bool shown=owned(panel)&&IsWindowVisible(panel)&&!IsIconic(panel);
+        if(shown){
+            visible=true;
             if(GetForegroundWindow()!=foreground)stop();
-        }else if(panel&&now-started>850){
-            if(!hidden)hidden=now;
-            if(now-hidden>=700){clear();return nullptr;}
+        }else if(visible||WaitForSingleObject(process,0)==WAIT_OBJECT_0){
+            stop();
+        }else if(!stopping&&now-started>=9000){
+            failedStart=true;
+            stop();
         }
-        requestClose();
-        if((stopping&&now>stopping+3200)||(!panel&&now-started>9000)){
-            clear();return L"请在讯飞原版窗口检查语音状态";
+        // Panel visibility and delivery of WM_CLOSE are not acknowledgements.
+        // Keep the listening indicator until every process in this job exits.
+        if(stopping){
+            requestClose();
+            if(now>=stopping+950)abortSession();
         }
+        SetTimer(host,timer,stopping||now-started<1300?30:100,nullptr);
         return nullptr;
     }
-    void close(){stop();requestClose(true);clear();}
+    void close(){
+        if(!process)return;
+        // Exit, external hide, and emergency cancellation cannot wait for
+        // the vendor UI or accept any more text from this session.
+        if(!exited()){
+            abortSession();
+            WaitForSingleObject(process,600);
+        }
+        clear();
+    }
     ~NativeVoice(){close();}
 };

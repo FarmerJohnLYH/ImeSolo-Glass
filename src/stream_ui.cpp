@@ -16,7 +16,7 @@
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest, selectVoice, restartElevated };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest, selectVoice, restartElevated, stopOnly };
 
 class App {
     update::Manager updates;
@@ -54,6 +54,8 @@ class App {
     UINT restartTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     Worker worker;
     bool recording = false, finishing = false, escape = false;
+    bool useHud=true,aborted=false;
+    static constexpr UINT_PTR guardId=43;
     // Keep Esc registered through the release that ended this recording.
     // Unregistering on worker completion can split a press across two clients.
     static constexpr UINT_PTR trayRetry=42;
@@ -83,13 +85,14 @@ class App {
         if(check&&stream.live.shown.size()>sent)orb.afterWrite();
         if(!stream.waiting){resetPending();return;}
         if(final)deadline=GetTickCount64()+4000;
-        SetTimer(hud.hwnd,retryId,60,nullptr);
+        if(!SetTimer(hud.hwnd,retryId,60,nullptr))resetPending();
     }
     std::wstring last;
 
     void refresh(bool force = false) {
         using S = status::State;
-        S next = !recording ? S::Idle : finishing ? S::Transcribing : S::Recording;
+        S next = !recording||aborted ? S::Idle :
+            finishing&&!voice.active() ? S::Transcribing : S::Recording;
         orb.setState(next);
         std::wstring name = status::label(next);
         if (force || next != current || caption != name) {
@@ -106,7 +109,35 @@ class App {
         if(IsWindowVisible(hud.hwnd))SetWindowPos(hud.hwnd,nullptr,0,0,0,0,
             SWP_HIDEWINDOW|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE);
     }
-    void notify(const std::wstring& s) { hud.show(L"ImeSolo", L"", s, 4200); }
+    void idle(){
+        KillTimer(hud.hwnd,guardId);
+        KillTimer(hud.hwnd,NativeVoice::timer);
+        resetPending();
+        recording=finishing=aborted=false;
+        releaseEsc();
+    }
+    // An unexpected hide revokes permission to listen AND to deliver text.
+    // Keep new starts gated until the old decoder acknowledges cancellation.
+    void interrupt(){
+        if(!recording||aborted)return;
+        aborted=finishing=true;
+        KillTimer(hud.hwnd,guardId);
+        if(voice.active()){
+            voice.close();
+            idle();
+        }else{
+            worker.end(true);
+            if(deadline)idle();
+            else resetPending();
+        }
+        refresh();
+    }
+    void shutdown(){
+        worker.end(true);
+        voice.close();
+        idle();
+    }
+    void notify(const std::wstring& s) { if(recording&&!aborted)return; hud.show(L"ImeSolo", L"", s, 4200); }
     // Preserve 1.6.0's right-click behaviour on first use and upgrade.
     bool originalSettings() const {
         const auto& ini=keys.settingsPath();
@@ -151,7 +182,7 @@ class App {
         auto flags = recording ? MF_GRAYED : MF_ENABLED;
         AppendMenuW(m, MF_GRAYED, 0, caption.c_str());
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\t"+keys.label()).c_str());
+        if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,stopOnly,(L"结束听写\t"+keys.label()).c_str());
         if(!voice.active())AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
@@ -202,7 +233,7 @@ class App {
         }
         if(id==checkUpdate){updates.start(hud.hwnd,true);return;}
         if (id == exitApp) {
-            DestroyWindow(hud.hwnd);
+            SendMessageW(hud.hwnd,WM_CLOSE,0,0);
             return;
         }
         if (id == copyLast && !last.empty()) {
@@ -211,11 +242,20 @@ class App {
             return;
         }
         if (recording) {
-            if (id == discard || (id == local && !finishing)) {
+            if(aborted)return;
+            if (id==discard && deadline) { idle();hide();return; }
+            if (id == discard || ((id == local||id==stopOnly) && !finishing)) {
                 finishing = true;
-                if(voice.active())voice.stop();
-                else worker.end(id == discard);
-                if(showHud)hud.listen(L"",true);
+                resetPending();
+                if(voice.active()){
+                    // Native speech owns its own recorder. Its job must exit
+                    // before we remove the listening indication.
+                    voice.stop();
+                }else{
+                    worker.end(id == discard);
+                    KillTimer(hud.hwnd,guardId);
+                    if(useHud&&!hud.listen(L"",true))interrupt();
+                }
                 refresh();
             }
             return;
@@ -237,12 +277,17 @@ class App {
             }
             if(!target.accepts()){notify(L"请先把光标放到可输入文字的位置");return;}
             const bool useOriginal=preferNative||id==stockVoice;
+            // The compact orb is the indicator when the user disabled the
+            // larger HUD. Fall back to a visible HUD if the orb is absent.
+            if(!showHud){hide();orb.setState(status::State::Recording);}
+            useHud=showHud||!orb.indicating();
+            if((useHud&&!hud.listen(keys.label()))||!SetTimer(hud.hwnd,guardId,80,nullptr)){
+                orb.setState(status::State::Idle);
+                notify(L"无法显示听写状态，未打开麦克风");
+                return;
+            }
             if(useOriginal){
-                // Render before startup so creating the first glyph surfaces
-                // cannot block the event queue while native windows are created.
-                if(showHud)hud.listen(keys.label());
-                else hide();
-                if(auto error=voice.begin(hud.hwnd,target)){notify(error);return;}
+                if(auto error=voice.begin(hud.hwnd,target)){idle();refresh();notify(error);return;}
             }else{
                 stream.begin();
                 worker.begin(hud.hwnd,stream.live.target.native);
@@ -250,37 +295,36 @@ class App {
             recording = true;
             KillTimer(hud.hwnd,releaseEscId);
             if(!escape)escape = RegisterHotKey(hud.hwnd, discard, MOD_NOREPEAT, VK_ESCAPE);
-            if(!useOriginal){
-                if(showHud)hud.listen(keys.label());
-                else hide();
-            }
         }
     }
     void result(UINT msg, std::wstring s) {
+        if(!recording||voice.active())return;
         if (msg == Worker::started || msg == Worker::draft) {
-            if (msg == Worker::draft && !worker.cancel && !s.empty()) deliver(std::move(s));
+            if (!finishing&&msg == Worker::draft && !worker.cancel && !s.empty()) deliver(std::move(s));
             return;
         }
         resetPending();
-        if(worker.cancel && stream.live.target.native)stream.live.apply(L"");
-        recording = finishing = false;
-        releaseEsc();
+        if(aborted){idle();return;}
+        if(worker.cancel){
+            if(stream.live.target.native)stream.live.apply(L"");
+            idle();hide();return;
+        }
         if (msg == Worker::error) {
+            idle();
             last=worker.recovery.empty()?stream.live.shown:worker.recovery;
             notify(last.empty()?s:L"听写中断，右键托盘可复制已识别文字");
             return;
         }
-        if (worker.cancel) {
-            hide();
-            return;
-        }
         if (s.empty()) {
-            notify(L"没有识别到语音");
+            idle();
+            if(useHud)hide();
             return;
         }
         last = std::move(s);
         deliver(last,true);
-        hide();
+        // A modifier may still be down. Retries are part of the visible
+        // finalization stage and cannot outlive it.
+        if(!stream.waiting){idle();hide();}
     }
   public:
         LRESULT dispatch(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -316,7 +360,7 @@ class App {
             return 0;
         case Hotkeys::changed: refresh(true); return 0;
         case Worker::level:
-            if (recording && !finishing) {if(showHud)hud.meter(int(wp));orb.meter(int(wp));}
+            if (recording && !finishing) {if(useHud)hud.meter(int(wp));orb.meter(int(wp));}
             return 0;
         case update::finished:{
             if(!updates.pending||wp>update::Locked||updates.pending->result!=int(wp))return 0;
@@ -389,17 +433,17 @@ class App {
                 else SetTimer(w,trayRetry,60000,nullptr);
                 return 0;
             }
+            if(wp==guardId){
+                if(recording&&!aborted&&(useHud?(!IsWindowVisible(w)||IsIconic(w)):!orb.indicating()))
+                    interrupt();
+                return 0;
+            }
             if(wp==NativeVoice::timer){
                 if(!voice.active())return 0;
                 auto error=voice.tick(w);
-                if(voice.finishing()&&!finishing){
-                    finishing=true;
-                    if(showHud)hud.listen(L"",true);
-                    refresh();
-                }
+                if(voice.finishing())finishing=true;
                 if(!voice.active()){
-                    KillTimer(w,NativeVoice::timer);
-                    recording=finishing=false;releaseEsc();hide();refresh();
+                    idle();hide();refresh();
                     if(error)notify(error);
                 }
                 return 0;
@@ -413,11 +457,14 @@ class App {
                 return 0;
             }
             if(wp==retryId){
+                if(!recording||aborted||!stream.waiting){resetPending();return 0;}
+                const bool final=deadline!=0;
                 if(worker.cancel||(deadline&&GetTickCount64()>=deadline))resetPending();
                 else {
                     stream.retry();
                     if(!stream.waiting)resetPending();
                 }
+                if(final&&!stream.waiting){idle();hide();refresh();}
                 return 0;
             }
             if (wp == 1) {
@@ -430,16 +477,29 @@ class App {
             return 0;
         case WM_ERASEBKGND:
             return 1;
-        case WM_WINDOWPOSCHANGING:
-            reinterpret_cast<WINDOWPOS*>(lp)->flags|=SWP_NOACTIVATE;
+        case WM_WINDOWPOSCHANGING:{
+            auto& flags=reinterpret_cast<WINDOWPOS*>(lp)->flags;
+            flags|=SWP_NOACTIVATE;
+            if(useHud&&(flags&SWP_HIDEWINDOW))interrupt();
             return 0;
+        }
+        case WM_SHOWWINDOW:
+            if(!wp&&useHud)interrupt();
+            break;
+        case WM_SIZE:
+            if(wp==SIZE_MINIMIZED&&useHud)interrupt();
+            break;
         case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
         case WM_NCHITTEST:
             return HTTRANSPARENT;
+        case WM_CLOSE:
+            shutdown();DestroyWindow(w);return 0;
+        case WM_ENDSESSION:
+            if(wp)shutdown();
+            return 0;
         case WM_DESTROY:
-            voice.close();
+            shutdown();
             orb.close();
-            worker.end(true);
             if (escape) UnregisterHotKey(w, discard);
             keys.stop();
             Shell_NotifyIconW(NIM_DELETE, &tray);
@@ -458,6 +518,8 @@ class App {
         try {
             return self->dispatch(w, msg, wp, lp);
         } catch (const std::exception& e) {
+            if(self->recording)self->interrupt();
+            else self->shutdown();
             self->notify(wide(e.what()));
             return 0;
         }

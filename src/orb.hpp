@@ -352,6 +352,10 @@ public:
         restoreUntil=GetTickCount64()+275;
         scheduleModeCheck(55);
     }
+    bool indicating()const{
+        return button&&IsWindowVisible(button)&&!IsIconic(button)&&last&&
+            state==State::Recording&&GetPropW(button,L"ImeSolo.OrbState")==HANDLE(INT_PTR(2));
+    }
     void setState(State next){
         if(local==next)return;
         local=next;level=0;tick();

@@ -14,17 +14,19 @@ struct WAVEHDR {
 int openCount = 0, preparedCount = 0;
 int failat = -1;
 bool active = false;
+HANDLE captureEvent = nullptr;
 std::deque<WAVEHDR*> q;
 int callno = 0;
 bool fail() {
     return ++callno == failat;
 }
 MMRESULT waveInOpen(HWAVEIN* p, unsigned id, WAVEFORMATEX* f, DWORD_PTR ev, int zero, unsigned cb) {
-    assert(id == WAVE_MAPPER && ev == reinterpret_cast<uintptr_t>(&signaled) && zero == 0 &&
+    assert(id == WAVE_MAPPER && ev && zero == 0 &&
            cb == CALLBACK_EVENT);
     assert(f->sr == 16000 && f->align == 2 && f->br == 32000 && f->bits == 16 && f->channels == 1 &&
            f->codec == 1);
     if (fail()) return 1;
+    captureEvent = reinterpret_cast<HANDLE>(ev);
     ++openCount;
     *p = &openCount;
     return 0;
@@ -56,7 +58,7 @@ void feed(unsigned index, unsigned len = 1280) {
     h->dwFlags |= WHDR_DONE;
     h->dwBytesRecorded = len;
     h->lpData[0] = static_cast<char>(index);
-    signaled = true;
+    SetEvent(captureEvent);
 }
 MMRESULT waveInStop(HWAVEIN d) {
     assert(d == &openCount && active);
@@ -83,6 +85,7 @@ MMRESULT waveInUnprepareHeader(HWAVEIN d, WAVEHDR* h, unsigned sz) {
 }
 MMRESULT waveInClose(HWAVEIN d) {
     assert(d == &openCount && !active && preparedCount == 0 && q.empty());
+    captureEvent = nullptr;
     --openCount;
     return 0;
 }

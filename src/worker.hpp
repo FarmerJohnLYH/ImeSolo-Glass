@@ -1,5 +1,7 @@
 #pragma once
+#ifndef IMESOLO_WORKER_TEST
 #include "session_cache.hpp"
+#endif
 #include "capture.hpp"
 #include <thread>
 #include <atomic>
@@ -15,6 +17,10 @@ struct Worker {
     HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::atomic<bool> quit{false}, cancel{false};
     std::thread thread;
+#ifndef IMESOLO_WAV_TEST
+    // Created once before the worker thread, valid until after its join.
+    std::unique_ptr<Microphone> input;
+#endif
     bool revisable=false;
     std::wstring recovery;
 
@@ -32,6 +38,12 @@ struct Worker {
         std::lock_guard<std::mutex> guard(lock);
         return std::exchange(latest, {});
     }
+    bool stopped() const { return quit || WaitForSingleObject(stop, 0) != WAIT_TIMEOUT; }
+    void cut() noexcept {
+#ifndef IMESOLO_WAV_TEST
+        if (input) input->cut();
+#endif
+    }
     void run() {
         SessionCache cache;
         for (;;) {
@@ -45,19 +57,29 @@ struct Worker {
             try {
 #ifdef IMESOLO_WAV_TEST
                 ReplayMic mic;
-#else
-                Microphone mic;
-#endif
+                if (stopped()) { send(done); continue; }
                 mic.start();
+#else
+                auto& mic = *input;
+                if (!mic.start([this] { return stopped(); })) { send(done); continue; }
+#endif
+                if (cancel) { cut(); send(done); continue; }
                 auto engine=cache.acquire();
+                if (cancel) { cut(); send(done); continue; }
                 engine->begin();
-                send(started);
+                if (!stopped()) send(started);
                 std::wstring last;
                 unsigned revision=engine->revision();
                 ULONGLONG lastMeter=0;
                 int peak=0,previous=-1;
                 auto consume = [&](const void* pcm, unsigned bytes) {
                     if (cancel) return;
+                    if (stopped()) {
+                        // Only pre-stop PCM remains. It belongs in the final
+                        // result, never in another listening meter or draft.
+                        engine->feed(pcm, bytes);
+                        return;
+                    }
                     // Monitor a read-only subset; the full unmodified PCM goes to the engine.
                     auto samples=static_cast<const short*>(pcm);
                     for(unsigned i=0;i<bytes/2;i+=4){
@@ -72,7 +94,7 @@ struct Worker {
                         previous=value; lastMeter=now; peak=0;
                     }
                     engine->feed(pcm,bytes);
-                    if(engine->revision()==revision)return;
+                    if(engine->revision()==revision || stopped())return;
                     revision=engine->revision();
                     // Only verified edit ranges may receive text that can still change.
                     auto next=revisable ? engine->preview() : engine->stable();
@@ -91,6 +113,7 @@ struct Worker {
                 if (cancel) engine->cancel();
                 send(done, cancel ? L"" : engine->finish());
             } catch (const std::exception& e) {
+                cut();
                 if(cache.model)recovery=cache.model->preview();
                 cache.release();
                 send(error, wide(e.what()));
@@ -101,7 +124,12 @@ struct Worker {
         if (!start || !stop) throw std::runtime_error("无法创建录音事件");
         hwnd = window;
         recovery.clear();revisable=editable;
-        if (!thread.joinable()) thread = std::thread([this] { run(); });
+        if (!thread.joinable()) {
+#ifndef IMESOLO_WAV_TEST
+            input = std::make_unique<Microphone>();
+#endif
+            thread = std::thread([this] { run(); });
+        }
         cancel = false;
         ResetEvent(stop);
         SetEvent(start);
@@ -109,6 +137,8 @@ struct Worker {
     void end(bool discard) {
         if (discard) cancel = true;
         SetEvent(stop);
+        // Do not rely on run() returning from a model call to release WinMM.
+        cut();
     }
     ~Worker() {
         if (thread.joinable()) {

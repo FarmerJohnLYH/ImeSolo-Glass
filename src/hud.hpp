@@ -28,9 +28,9 @@ class Hud {
             if(IntersectRect(&overlap,&bar,&r))origin.y=work.top+LONG(24*scale);
         }
     }
-    void render(){
+    bool render(){
         using namespace glass;
-        surface.draw(hwnd,origin,w,h,scale,[&](Canvas& c){
+        return surface.draw(hwnd,origin,w,h,scale,[&](Canvas& c){
             if(!compact){
                 c.box(3,4,w-6,h-5,19,0x20153845);
                 c.fade(3,2,w-6,h-6,19,0xfffbfefe,0xffe9f6f5);
@@ -58,18 +58,18 @@ class Hud {
             }
         });
     }
-    void display(){
+    bool display(){
         clear=glass::transparency();
-        position();render();
-        SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        position();
+        return render()&&SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW)&&IsWindowVisible(hwnd)&&!IsIconic(hwnd);
     }
   public:
     HWND hwnd{};
-    void listen(const std::wstring& key,bool finishing=false){
+    bool listen(const std::wstring& key,bool finishing=false){
         KillTimer(hwnd,1);compact=true;level=0;
         label=finishing?L"转写中":L"听写中";hint=key;
         w=finishing?180:199+int((std::max)(size_t(2),key.size())-2)*9;
-        h=54;display();
+        h=54;return display();
     }
     void meter(int next){
         if(!compact||!IsWindowVisible(hwnd)||level==next)return;
