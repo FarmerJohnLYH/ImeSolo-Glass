@@ -1,7 +1,7 @@
 # Only run after the disposable Linux SSH terminal has executed
 # stty -icanon min 1 time 0 && exec cat > terminal.txt
 # Never send Enter, a shell command or the expected text to the terminal.
-function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
+function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file,[switch]$Offline) {
     $ErrorActionPreference='Stop'
     $r=[ordered]@{pass=$false; error=$null; actual=''; target='Kiro integrated terminal'; observations=$null}
     $probe=$null
@@ -71,7 +71,7 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
         Check(caret,"terminal marker missing or misplaced");
         Check(beforeStop,"no live Mandarin text while speaking");
         Check(startupFault==null,startupFault);
-        Check(stockSeen,"no iFlyVoice process observed");
+        Check(stockSeen!=offline,"wrong speech engine process");
         Check(foregroundEvents==0 && focusEvents==0,"foreground or focus event during dictation");
         Stage("pass");
     }
@@ -86,6 +86,7 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
             Add-Type -TypeDefinition $source
         }
         $probe=[KiroTerminalDesktop]::new()
+        $probe.offline=[bool]$Offline
         $probe.OpenAudio()
         if (![KiroTerminalDesktop]::ForegroundIs($editor,$name)) {throw 'Wrong Kiro window before terminal check'}
         $r.expected='4'+('立法机关采纳了第二种意见。'*2)+'7'

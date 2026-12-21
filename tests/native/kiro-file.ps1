@@ -5,7 +5,7 @@ function Protect-KiroCapture([string]$Source) {
         if(failure!=null && phase!="start")throw new Exception(failure);
     }
     public string startupFault;
-    public bool stockSeen;
+    public bool stockSeen,offline;
     void BeforeAudio(){
         startupFault=failure;
         if(failure!=null){trace.Add("startup fault: "+failure); failure=null;}
@@ -29,8 +29,9 @@ function Protect-KiroCapture([string]$Source) {
 
 # Reuse the WinEvent, keyboard, tray and WinMM measurements; sample disk via
 # the isolated WSL share and verify it independently over OpenSSH afterwards.
-function Invoke-KiroFile($editor,$name,$app,$wav,$file) {
+function Invoke-KiroFile($editor,$name,$app,$wav,$file,[switch]$Offline) {
     $result=[ordered]@{pass=$false;actual='';target='Kiro Remote SSH editor'}
+    if($Offline){$result.target='Kiro UNC editor (control)'}
     $desk=$null
     try {
         if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or ![Environment]::UserInteractive -or
@@ -80,7 +81,7 @@ function Invoke-KiroFile($editor,$name,$app,$wav,$file) {
         Check(beforeStop,"missing live Mandarin prefix");
         Check(startupFault==null,startupFault);
         Check(foregroundEvents==0&&focusEvents==0,"focus or foreground event");
-        Check(stockSeen,"no iFlyVoice process observed");
+        Check(stockSeen!=offline,"wrong speech engine process");
         Stage("pass");
     }
     static string Words(string s){
@@ -89,6 +90,7 @@ function Invoke-KiroFile($editor,$name,$app,$wav,$file) {
         $source+="`n"+$src.Substring($b+'        Stage("pass");'.Length)
         Add-Type -TypeDefinition $source
         $desk=[KiroFileDesktop]::new()
+        $desk.offline=[bool]$Offline
         $desk.checkOrb=$true
         $desk.OpenAudio()
         if(![KiroFileDesktop]::ForegroundIs($editor,$name)){throw 'Remote editor no longer active'}
