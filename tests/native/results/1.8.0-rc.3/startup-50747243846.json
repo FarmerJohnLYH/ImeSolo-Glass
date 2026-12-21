@@ -1,0 +1,45 @@
+{
+  "pass": true,
+  "stage": "complete",
+  "exeSha": "13D9E821D9B41CAAB1985E338238C5260D0B8A59DB731F360137440B58847B39",
+  "cases": [
+    {
+      "name": "01-default",
+      "visibleMs": 1027,
+      "owner": 2536,
+      "window": 131578,
+      "foreground": true,
+      "singleInstance": true,
+      "visible": true
+    },
+    {
+      "name": "same-panel",
+      "visibleMs": 61,
+      "owner": 2536,
+      "window": 131578,
+      "foreground": true,
+      "singleInstance": true,
+      "visible": true
+    },
+    {
+      "name": "02-reopen",
+      "visibleMs": 25,
+      "owner": 2536,
+      "window": 197114,
+      "foreground": true,
+      "singleInstance": true,
+      "visible": true
+    },
+    {
+      "name": "03-configured",
+      "visibleMs": 34,
+      "owner": 3820,
+      "window": 458928,
+      "foreground": true,
+      "singleInstance": true,
+      "visible": true
+    }
+  ],
+  "backgroundSilent": true,
+  "configPreserved": true
+}
