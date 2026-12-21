@@ -1,6 +1,7 @@
 # Isolated interactive GitHub Windows runner after matrix.ps1 audio and IME preparation.
 # Measure the actual foreground Kiro *window owner's* integrity, not its installer,
 # renderer or the remote SSH account. Only the temporary AB file is opened.
+param([switch]$IncludeBaseline)
 $ErrorActionPreference='Stop'
 if(!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or ![Environment]::UserInteractive -or
     !$env:LOCALAPPDATA -or (Get-Process Kiro,ImeSolo -ErrorAction Ignore)){throw 'Need a clean hosted desktop'}
@@ -170,13 +171,16 @@ try {
     $report.candidatePass=($report.cases.Count -eq 3 -and @($report.cases | Where-Object {
         $_.baseline -or !$_.pass -or $_.version -ne '1.8.0'
     }).Count -eq 0)
-    Run-Level 'baseline-1.7.0-medium-to-high' 8192 12288 -Baseline
-    $control=$report.cases[-1]
-    $report.baselinePass=($control.baseline -and $control.version -eq '1.7.0' -and $control.pass)
-    $report.baselineOutcome=if(!$report.baselinePass){"incomplete-$($control.stage)"}
-        elseif($control.missingText){'no-text'}
-        else{'text-delivered'}
-    $report.pass=($report.candidatePass -and $report.baselinePass -and $report.cases.Count -eq 4 -and @($report.cases | Where-Object {!$_.pass}).Count -eq 0)
+    $report.pass=$report.candidatePass
+    if($IncludeBaseline){
+        Run-Level 'baseline-1.7.0-medium-to-high' 8192 12288 -Baseline
+        $control=$report.cases[-1]
+        $report.baselinePass=($control.baseline -and $control.version -eq '1.7.0' -and $control.pass)
+        $report.baselineOutcome=if(!$report.baselinePass){"incomplete-$($control.stage)"}
+            elseif($control.missingText){'no-text'}
+            else{'text-delivered'}
+        $report.pass=($report.candidatePass -and $report.baselinePass -and $report.cases.Count -eq 4 -and @($report.cases | Where-Object {!$_.pass}).Count -eq 0)
+    }
     $report.stage='complete'
 }catch{
     $report.error=$_.Exception.GetBaseException().Message.Replace($work,'<temporary>')

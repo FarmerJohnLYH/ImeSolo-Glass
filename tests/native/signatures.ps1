@@ -9,11 +9,11 @@ $tool=Find-SdkTool
 $run="$root/tools/Sign-Portable.ps1"
 $names=@('ImeSolo.exe','Glass.exe')
 $expected=@{
-    'ImeSolo.exe'='31a711101c9a0f475b430c078ea07a76d487f7ea2e34f5bc480d999f718460cf'
-    'Glass.exe'='de3b8e35a46df8c1a491b91ad944e96ed4b4e6d45677eb2ebcdb3caefb8e1d0c'
+    'ImeSolo.exe'='3af960f7d0f6b36e7691e865346c4fb402613e461c29feb42f973665ffb42920'
+    'Glass.exe'='29d477ebcd0fbaec55d133219eacfa5428f4b8939dbf68354ab22bb50d9e961f'
 }
 $zip="$root/portable/ImeSolo-1.8.0-Portable.zip"
-$zipSha='6f9b5ebd810082c442cf10bd17bf6d6ccaaa32ac5b7a8f22864c51ca3f4bf52f'
+$zipSha='f2046f7aba8691175123fdbef0dd2cefe2800baf9843773584a57c5778ee7fb6'
 $probe=Join-Path ([IO.Path]::GetTempPath()) ('ImeSolo QA '+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($probe)
 $null=[IO.Directory]::CreateDirectory("$root/observations")

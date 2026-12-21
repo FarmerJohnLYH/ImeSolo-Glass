@@ -1,6 +1,6 @@
 # Run one suite per disposable, interactive Windows job. Do not reuse a desktop.
 param(
-    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual','voice','levels','kiro')]
+    [ValidateSet('legacy','two','extra','editors','classic','web','office','more','orb','controls','stress','rapid','long','firefox','shortcuts','ssh','display','lex','cloud','route','dual','voice','levels','baseline','kiro')]
     [string]$Suite='legacy'
 )
 $ErrorActionPreference='Stop'
@@ -51,7 +51,7 @@ if($env:CHECK_INSTALLED -eq '1'){
     $env:CHECK_ORB='1'
     $env:SHORT_DICT='1'
     $env:SKIP_RESTORE='1'
-    if($Suite -in 'route','cloud','ssh','display','dual','shortcuts','voice','levels','kiro'){$env:USE_VENDOR='1'}
+    if($Suite -in 'route','cloud','ssh','display','dual','shortcuts','voice','levels','baseline','kiro'){$env:USE_VENDOR='1'}
     & "$PSScriptRoot/vendor.ps1" -WaitSeconds 60
     $vendorState=Get-Content -Raw ./observations/vendor.json | ConvertFrom-Json
     if($vendorState.stage -ne 'pass' -or !$vendorState.registered -or !$vendorState.typed){
@@ -66,6 +66,7 @@ if($Suite -in 'voice','kiro'){
 }
 switch($Suite){
     'voice'     { & "$PSScriptRoot/voice-shell.ps1"; return }
+    'baseline'  { & "$PSScriptRoot/levels.ps1" -IncludeBaseline; return }
     'levels'    { & "$PSScriptRoot/levels.ps1"; return }
     'kiro'      { & "$PSScriptRoot/kiro-remote.ps1"; return }
     'dual'      { & "$PSScriptRoot/dual.ps1"; & "$PSScriptRoot/display.ps1"; return }
