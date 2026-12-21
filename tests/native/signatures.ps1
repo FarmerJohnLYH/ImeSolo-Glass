@@ -9,11 +9,11 @@ $tool=Find-SdkTool
 $run="$root/tools/Sign-Portable.ps1"
 $names=@('ImeSolo.exe','Glass.exe')
 $expected=@{
-    'ImeSolo.exe'='d14dcaf7ac2b8e68eb6ace197139e64f4e5d3a0c4641c63794ceab0cba1e282b'
-    'Glass.exe'='22c3017e5fa2239ca2a070cd75c3ef4db9dfa38c4a9ad2203a89046120e94dd9'
+    'ImeSolo.exe'='31a711101c9a0f475b430c078ea07a76d487f7ea2e34f5bc480d999f718460cf'
+    'Glass.exe'='de3b8e35a46df8c1a491b91ad944e96ed4b4e6d45677eb2ebcdb3caefb8e1d0c'
 }
-$zip="$root/portable/ImeSolo-1.7.0-Portable-with-AI.zip"
-$zipSha='6fdbd31793a950e1026dac28fff216f2462e85fb7733a6368d50e10710c46dd1'
+$zip="$root/portable/ImeSolo-1.8.0-Portable.zip"
+$zipSha='6f9b5ebd810082c442cf10bd17bf6d6ccaaa32ac5b7a8f22864c51ca3f4bf52f'
 $probe=Join-Path ([IO.Path]::GetTempPath()) ('ImeSolo QA '+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($probe)
 $null=[IO.Directory]::CreateDirectory("$root/observations")
@@ -26,7 +26,7 @@ function Require-Rejection([scriptblock]$action,[string]$expectedMessage){
     throw "Did not reject $expectedMessage"
 }
 try{
-    if((Get-FileHash -LiteralPath $zip).Hash -ne $zipSha){throw 'Incorrect ZIP or missing LFS checkout'}
+    if((Get-FileHash -LiteralPath $zip).Hash -ne $zipSha){throw 'Incorrect ZIP'}
     $r.archive=$zipSha
     Read-Binaries $zip $probe
     foreach($name in $names){
@@ -38,9 +38,7 @@ try{
     }
     $r.stage='verify'
     $Thumbprint='0'*40
-    # The verify command looks for the smaller archive first. The executable
-    # payload in this fixture is identical, and must be rejected as unsigned.
-    $copy=Join-Path $probe 'ImeSolo-1.7.0-Portable.zip'
+    $copy=Join-Path $probe 'ImeSolo-1.8.0-Portable.zip'
     Copy-Item -LiteralPath $zip -Destination $copy
     Require-Rejection { & $run -VerifyOnly -OutputDir $probe -Thumbprint $Thumbprint } 'Authenticode NotSigned on ImeSolo.exe'
     $r.unsignedRejected=$true
@@ -63,9 +61,8 @@ try{
     }
     $z=[IO.Compression.ZipFile]::OpenRead($copy)
     try{
-        $stream=$z.GetEntry('ImeSolo/ai/model.gguf').Open()
-        try{$r.model=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash}finally{$stream.Dispose()}
-        if($r.model -ne 'f02d9c62d249bad358d491ec0864509c7dfe5b370c216f18951282e80a3dfc43'){throw 'Model differs'}
+        if (@($z.Entries | Where-Object {$_.FullName -like 'ImeSolo/runtime/*'}).Count -ne 15) {throw 'Missing runtime'}
+        if ($z.Entries.Count -ne 19) {throw 'Unexpected payload'}
     }finally{$z.Dispose()}
     $r.stage='complete';$r.pass=$true
 }finally{

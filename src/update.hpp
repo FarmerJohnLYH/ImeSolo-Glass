@@ -14,7 +14,7 @@ namespace update {
 using W=std::wstring;
 using Bytes=std::vector<unsigned char>;
 using Version=std::array<unsigned,3>;
-constexpr Version current{1,7,0};
+constexpr Version current{1,8,0};
 constexpr UINT finished=WM_APP+101;
 constexpr UINT_PTR timer=9;
 enum Result { Latest, Ready, NoClient, Network, Invalid, Locked };
@@ -34,7 +34,7 @@ inline W client(){
     }
     return {};
 }
-inline bool capture(const W& gh,const W& args,Bytes& data,size_t cap,const std::atomic<bool>* cancel=nullptr){
+inline bool capture(const W& gh,const W& args,Bytes& data,size_t cap){
     SECURITY_ATTRIBUTES sa{sizeof sa,nullptr,TRUE};
     Handle rd,wr;
     if(!CreatePipe(&rd.h,&wr.h,&sa,0)||!SetHandleInformation(rd.h,HANDLE_FLAG_INHERIT,0))return false;
@@ -52,7 +52,7 @@ inline bool capture(const W& gh,const W& args,Bytes& data,size_t cap,const std::
     for(;;){
         DWORD n=0;
         if(!PeekNamedPipe(rd.h,nullptr,0,nullptr,&n,nullptr))break;
-        if((cancel&&*cancel)||GetTickCount64()>until||data.size()+n>cap){TerminateProcess(proc.h,1);return false;}
+        if(GetTickCount64()>until||data.size()+n>cap){TerminateProcess(proc.h,1);return false;}
         if(!n){Sleep(25);continue;}
         auto pos=data.size();data.resize(pos+n);
         DWORD got=0;

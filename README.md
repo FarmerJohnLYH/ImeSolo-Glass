@@ -2,15 +2,15 @@
 
 ## 开始使用
 
-在资源管理器里右击 ZIP，选择 **全部解压**。打开解压后的 `ImeSolo` 文件夹，确认 `runtime` 文件夹与 `ImeSolo.exe` 在一起，再双击主程序。把光标放到文档里，按 **F9** 开始，再按一次结束。按 **Esc** 取消。已有自定义快捷键时使用原来的组合键。
+下载 [ImeSolo-1.8.0-Portable.zip](https://github.com/FarmerJohnLYH/ImeSolo-Glass/releases/download/v1.8.0/ImeSolo-1.8.0-Portable.zip)。在资源管理器里右击 ZIP，选择 **全部解压**。打开解压后的 `ImeSolo` 文件夹，确认 `runtime` 文件夹与 `ImeSolo.exe` 在一起，再双击主程序。把光标放到文档里，按 **F9** 开始，再按一次结束。按 **Esc** 取消。已有自定义快捷键时使用原来的组合键。
 
-**如果 Windows 提示「发布者未知」**　先选「不运行」。1.7.0 的两个原始便携包都没有代码签名。要核对下载文件，在下载目录打开 PowerShell，运行下方命令，将结果与仓库中的 [SHA256SUMS](portable/SHA256SUMS) 对应文件逐位比对。普通包请改用对应文件名。校验值一致仅说明文件与仓库版本相同。单位电脑请按 IT 的软件审批要求处理，无需关闭 SmartScreen。
+**如果 Windows 提示「发布者未知」**　先选「不运行」。1.8.0 便携包中的主程序和外观工具没有代码签名。要核对下载文件，在下载目录打开 PowerShell，运行下方命令，将结果与仓库中的 [SHA256SUMS](portable/SHA256SUMS) 对应文件逐位比对。校验值一致仅说明文件与仓库版本相同。单位电脑请按 IT 的软件审批要求处理，无需关闭 SmartScreen。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath '.\ImeSolo-1.7.0-Portable-with-AI.zip'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\ImeSolo-1.8.0-Portable.zip'
 ```
 
-升级前请先退出旧版，解压到新目录，把旧目录里的 `ImeSolo.ini` 复制过去。保留 `runtime` 目录。离线听写无需登录。
+升级前请先退出旧版，解压到新目录，把旧目录里的 `ImeSolo.ini` 复制过去。保留新包中的 `runtime` 目录。旧版的 `ai` 文件夹无需复制。离线听写无需登录。
 
 ## 使用讯飞输入法
 
@@ -41,15 +41,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\ImeSolo-1.7.0-Portable-with-AI.zi
 
 **在代码编辑器中听写**　先点进编辑器，再按快捷键。浮层显示「听写中」和「转写中」。松开组合键后再继续操作。不要在听写过程中切换文档。
 
-## 开启本地 AI 润色
-
-默认关闭。使用 Windows x64，单击托盘图标打开「增强设置」，打开「AI 润色」。再点一次即可关闭。无需注册或登录。
-
-- 文件夹中已有 `ai/model.gguf` 的完整包可直接离线开启。第一次打开会先校验本地文件，等开关变绿即可。
-- 若没有模型，首次开启需下载约 625 MiB。请将文件解压到可写目录，预留 1.5 GB 空间。下载中断时重新打开开关可继续安装。
-- 先实时输入听写原文，结束后再用 CPU 润色。等待时不要移动光标或继续编辑。只有能核对原文和插入位置时才会替换。右击托盘可「复制润色结果」或「复制上次离线结果」。
-- 若显示缺少微软运行库，安装 [Visual C++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe) 后重试。如仍失败，查看程序旁的 `ImeSolo-AI.log`，里面只记录安装过程和错误码。
-- 换电脑时可将 `ai` 目录与程序一起复制。要移除模型，先关闭润色并退出程序，再删除 `ai`，请保留 `runtime`。
+## 更新
 
 **自动更新**　如需自动更新，请用默认路径安装 [GitHub CLI](https://cli.github.com/)，在终端运行 `gh auth login --hostname github.com --web`，登录有本仓库读取权限的账号。离线听写不需要登录。
 

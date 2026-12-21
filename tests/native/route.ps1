@@ -10,7 +10,7 @@ $ini="$dir/ImeSolo.ini"
 $cfg="${env:ProgramFiles(x86)}\iFlytek\iFlyIME\3.0.1756\iFlyIMEConfig.exe"
 $note=[VendorProbe]::Windows()|Where-Object {$_.visible -and $_.cls -eq 'Notepad' -and $_.process -eq 'notepad'}|Select-Object -First 1
 if(!$note -or (Test-Path $ini)){throw 'Missing test editor or existing config'}
-[IO.File]::WriteAllText($ini,"[Keys]`r`nShortcut=369`r`n[Features]`r`nPolish=0`r`n[QA]`r`nOther=preserve`r`n",[Text.Encoding]::ASCII)
+[IO.File]::WriteAllText($ini,"[Keys]`r`nShortcut=369`r`n[Features]`r`nPolish=1`r`n[QA]`r`nOther=preserve`r`n",[Text.Encoding]::ASCII)
 $report=[ordered]@{pass=$false;exeSHA256=(Get-FileHash $exe).Hash;launches=@();steps=@();choices=@();preserved=$false}
 function Start-App {
     $script:app=Start-Process $exe -WorkingDirectory $dir -PassThru
@@ -28,7 +28,7 @@ function Frame([string]$label){
 }
 function Check-Config([int]$expected) {
     $data=[IO.File]::ReadAllText($ini)
-    foreach($field in 'Shortcut=369','Polish=0','Other=preserve'){
+    foreach($field in 'Shortcut=369','Polish=1','Other=preserve'){
         if($data -notmatch "(?m)^$field`r?$"){throw "Changed $field"}
     }
     if($data -notmatch "(?m)^\[Interface\]\r?\nRightClickOriginal=$expected\r?$"){throw 'Unexpected INI mode'}

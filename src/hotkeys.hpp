@@ -1,6 +1,6 @@
 #pragma once
 #include "settings_panel.hpp"
-#include <array>
+#include <iterator>
 #include <windowsx.h>
 #include <string>
 
@@ -9,14 +9,13 @@
 class Hotkeys {
 public:
     static constexpr UINT setting=WM_APP+69;
-    enum Action : int {toggleHud=3,toggleAi,openOriginal,toggleRoute};
+    enum Action : int {toggleHud=3,openOriginal,toggleRoute};
 private:
     using Str=std::wstring;
     static constexpr UINT candidate=WM_APP+68;
     static constexpr int primary=0,test=1,closeButton=2;
-    static constexpr int width=404,height=504,count=7;
-    bool hudOn=true,aiOn=false,installing=false,hasOriginal=false,direct=true;
-    Str aiNote;
+    static constexpr int width=404,height=449,count=toggleRoute+1;
+    bool hudOn=true,hasOriginal=false,direct=true;
     WORD current=VK_F9;
     bool active=false,testing=false,bad=false;
     HWND owner{},editor{};
@@ -29,11 +28,10 @@ private:
     HHOOK captureHook{};
     static inline Hotkeys* recording=nullptr;
     static inline constexpr RECT zones[count]{
-        {23,73,381,131},{274,443,378,483},{339,21,381,62},
-        {23,197,381,252},{23,252,381,307},{23,319,381,373},{23,373,381,438}
+        {23,73,381,131},{274,388,378,428},{339,21,381,62},
+        {23,197,381,252},{23,264,381,318},{23,318,381,383}
     };
     bool enabled(int id)const{
-        if(id==toggleAi)return !installing;
         if(id==test)return active;
         return (id!=toggleRoute&&id!=openOriginal)||hasOriginal;
     }
@@ -200,7 +198,7 @@ private:
             c.box(z.left+3,z.top+2,z.right-z.left-6,z.bottom-z.top-4,12,
                 id==down?0xb3d3efef:0x7affffff,id==focus?ui::accent:0,1.5f);
         };
-        ui::shell(c,clear);
+        ui::shell(c,clear,height);
         hover(closeButton);
         c.line(353,35,366,48,ui::text,1.6f);c.line(353,48,366,35,ui::text,1.6f);
 
@@ -225,41 +223,37 @@ private:
         c.text(L"听写引擎",82,135,110,46,16,ui::text,true);
         c.text(L"讯飞原版离线",189,135,177,46,16,ui::muted,false,2);
 
-        ui::card(c,197,110,252);
-        hover(toggleHud);hover(toggleAi);
+        ui::card(c,197,55);
+        hover(toggleHud);
         ui::windowIcon(c,225);
         c.text(L"听写浮窗",82,202,148,46,16,ui::text,true);
         ui::toggle(c,225,hudOn,true,down==toggleHud);
-        ui::sparkles(c,279);
-        c.text(L"AI 润色",82,aiNote.empty()?257:254,186,aiNote.empty()?44:27,16,ui::text,true);
-        c.text(aiNote,82,279,224,21,aiNote.size()>16?11.5f:12.5f,ui::muted);
-        ui::toggle(c,279,aiOn,!installing,down==toggleAi);
 
-        ui::card(c,319,119,373);
+        ui::card(c,264,119,318);
         hover(openOriginal);hover(toggleRoute);
         auto native=hasOriginal?ui::text:ui::disabled;
-        ui::gear(c,346,native);
-        c.text(L"原版设置",82,323,181,46,16,native,true);
-        ui::external(c,346,native);
-        c.text(L"右键直接打开原版设置",42,379,260,27,15.5f,native,true);
-        c.text(hasOriginal?L"从托盘菜单返回增强设置":L"未检测到讯飞输入法",42,404,270,26,13.5f,ui::muted);
-        ui::toggle(c,405,hasOriginal&&direct,hasOriginal,down==toggleRoute);
+        ui::gear(c,291,native);
+        c.text(L"原版设置",82,268,181,46,16,native,true);
+        ui::external(c,291,native);
+        c.text(L"右键直接打开原版设置",42,324,260,27,15.5f,native,true);
+        c.text(hasOriginal?L"从托盘菜单返回增强设置":L"未检测到讯飞输入法",42,349,270,26,13.5f,ui::muted);
+        ui::toggle(c,350,hasOriginal&&direct,hasOriginal,down==toggleRoute);
 
         hover(test);
         auto color=bad?0xffac3c30:ui::accent;
         if(bad){
-            c.box(33,456,15,15,7.5f,0,color,1.4f);
-            c.line(40.5f,459,40.5f,464,color);
-            c.box(39.5f,466,2,2,1,color);
+            c.box(33,401,15,15,7.5f,0,color,1.4f);
+            c.line(40.5f,404,40.5f,409,color);
+            c.box(39.5f,411,2,2,1,color);
         }else if(editing||testing){
-            c.box(33,456,15,15,7.5f,0x4a09ac99);
-            c.box(37,460,7,7,3.5f,color);
+            c.box(33,401,15,15,7.5f,0x4a09ac99);
+            c.box(37,405,7,7,3.5f,color);
         }else{
-            c.box(33,456,15,15,7.5f,color);
-            c.check(40,463,0xffffffff);
+            c.box(33,401,15,15,7.5f,color);
+            c.check(40,408,0xffffffff);
         }
-        c.text(message,55,444,219,38,message.size()>18?11:12.5f,bad?color:ui::muted);
-        c.text(testing?L"结束测试":L"测试快捷键",274,444,104,38,14,active?ui::accent:ui::disabled,true,1);
+        c.text(message,55,389,219,38,message.size()>18?11:12.5f,bad?color:ui::muted);
+        c.text(testing?L"结束测试":L"测试快捷键",274,389,104,38,14,active?ui::accent:ui::disabled,true,1);
     }
     LRESULT window(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         switch(msg){
@@ -301,7 +295,8 @@ private:
             if(lp&(1L<<30))return 0;
             if(wp==VK_ESCAPE){DestroyWindow(w);return 0;}
             if(wp==VK_TAB){
-                static constexpr int order[]{primary,toggleHud,toggleAi,openOriginal,toggleRoute,test,closeButton};
+                static constexpr int order[]{primary,toggleHud,openOriginal,toggleRoute,test,closeButton};
+                static_assert(std::size(order)==count);
                 int step=(held()&MOD_SHIFT)?-1:1;
                 int pos=0;
                 while(pos<count&&order[pos]!=focus)++pos;
@@ -353,10 +348,9 @@ public:
     }
     bool editing()const{return editor!=nullptr;}
     void closePanel(){if(editor)DestroyWindow(editor);}
-    void panelState(bool hud,bool ai,bool busy,bool installed,bool route,const Str& note=L""){
-        if(hudOn==hud&&aiOn==ai&&installing==busy&&hasOriginal==installed&&
-           direct==route&&aiNote==note)return;
-        hudOn=hud;aiOn=ai;installing=busy;hasOriginal=installed;direct=route;aiNote=note;
+    void panelState(bool hud,bool installed,bool route){
+        if(hudOn==hud&&hasOriginal==installed&&direct==route)return;
+        hudOn=hud;hasOriginal=installed;direct=route;
         draw();
     }
     bool showTest(){

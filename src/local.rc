@@ -5,8 +5,8 @@
 103 ICON "transcribing.ico"
 104 ICON "unknown.ico"
 1 VERSIONINFO
-FILEVERSION 1,7,0,0
-PRODUCTVERSION 1,7,0,0
+FILEVERSION 1,8,0,0
+PRODUCTVERSION 1,8,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -16,7 +16,8 @@ BEGIN
         BEGIN
             VALUE "ProductName", "ImeSolo"
             VALUE "FileDescription", "ImeSolo 离线听写"
-            VALUE "FileVersion", "1.7.0"
+            VALUE "FileVersion", "1.8.0"
+            VALUE "ProductVersion", "1.8.0"
             VALUE "OriginalFilename", "ImeSolo.exe"
         END
     END
@@ -25,5 +26,3 @@ BEGIN
         VALUE "Translation", 0x0409,1200
     END
 END
-
-202 RCDATA "tools/AI-NOTICES.txt"

@@ -1,7 +1,7 @@
 # Exercise the shipping UI only on a new disposable Windows runner.
 # The two notification-icon callbacks are posted to the real tray owner.
 # All in-window input (including global conflicts) goes through Windows.
-param([string]$PortableDir = "$pwd\pack\ImeSolo",[switch]$LoadControlsOnly)
+param([string]$PortableDir = "$pwd\pack\ImeSolo")
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or ![Environment]::UserInteractive) {throw 'Isolated interactive desktop required'}
 if (Get-Process ImeSolo -ErrorAction SilentlyContinue) {throw 'An instance is already running'}
@@ -11,6 +11,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Text;
 
 public static class GlassKeyReview {
     struct Rect { public int x,y,right,bottom; }
@@ -29,6 +30,7 @@ public static class GlassKeyReview {
     [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h,int id,int mod,int key);
     [DllImport("user32")] static extern bool UnregisterHotKey(IntPtr h,int id);
     [DllImport("user32")] public static extern bool AllowSetForegroundWindow(int pid);
+    const int Width=404, Height=449;
     static IntPtr owner;
     static int app;
     static IntPtr Window(string cls) {
@@ -61,7 +63,7 @@ public static class GlassKeyReview {
             Thread.Sleep(240);
             if(GetForegroundWindow()==h)break;
             if(!GetWindowRect(h,out Rect r))throw new Exception("Panel disappeared");
-            var p=new Pt{x=(r.x+r.right)/2,y=r.y+(r.bottom-r.y)*40/504};
+            var p=new Pt{x=(r.x+r.right)/2,y=r.y+(r.bottom-r.y)*40/Height};
             under=WindowFromPoint(p);
             if(under==h && (positioned=SetCursorPos(p.x,p.y))){
                 Thread.Sleep(80);
@@ -85,43 +87,43 @@ public static class GlassKeyReview {
         Thread.Sleep(500);
         if(!right)Editor();
     }
-    [DllImport("user32")] static extern bool GetMenuItemRect(IntPtr h,IntPtr menu,int i,out Rect r);
-    [DllImport("user32")] static extern uint GetMenuItemID(IntPtr menu,int index);
-    public static void MenuClick(uint id){
+    [DllImport("user32")] static extern int GetMenuItemCount(IntPtr m);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetMenuString(IntPtr m,uint i,StringBuilder s,int size,uint flags);
+    public static string[] MenuLabels(){
         IntPtr p=Window("#32768");
-        if(p==IntPtr.Zero)throw new Exception("No menu");
+        if(p==IntPtr.Zero)throw new Exception("No tray menu");
         IntPtr m=SendMessage(p,0x01E1,IntPtr.Zero,IntPtr.Zero);
-        Rect r;
-        for(int i=0;i<14;i++) if(GetMenuItemID(m,i)==id && GetMenuItemRect(IntPtr.Zero,m,i,out r)){
-            SetCursorPos((r.x+r.right)/2,(r.y+r.bottom)/2);
-            Thread.Sleep(120);
-            mouse_event(2,0,0,0,UIntPtr.Zero); Thread.Sleep(40);
-            mouse_event(4,0,0,0,UIntPtr.Zero); Thread.Sleep(380);
-            return;
+        int n=GetMenuItemCount(m);
+        if(n<=0)throw new Exception("No menu items");
+        var labels=new string[n];
+        for(int i=0;i<n;i++){
+            var label=new StringBuilder(256);
+            GetMenuString(m,(uint)i,label,label.Capacity,0x400);
+            labels[i]=label.ToString();
         }
-        throw new Exception("Menu entry missing");
+        return labels;
     }
     public static bool Submenu(){
         IntPtr popup=Window("#32768");
         if(popup==IntPtr.Zero)return false;
         IntPtr m=SendMessage(popup,0x01E1,IntPtr.Zero,IntPtr.Zero);
         Rect r;
-        for(int i=0;i<12;i++)if(GetSubMenu(m,i)!=IntPtr.Zero && GetMenuItemRect(IntPtr.Zero,m,(uint)i,out r)){
+        for(int i=0;i<GetMenuItemCount(m);i++)if(GetSubMenu(m,i)!=IntPtr.Zero && GetMenuItemRect(IntPtr.Zero,m,(uint)i,out r)){
             SetCursorPos((r.x+r.right)/2,(r.y+r.bottom)/2);
             Thread.Sleep(850);
             return true;
         }
         return false;
     }
-    public static int[] Position(int x,int y){
+    public static int[] PanelSize(){
         Rect r;
         if(!GetWindowRect(Editor(),out r))throw new Exception("No rectangle");
-        return new int[]{r.x+(r.right-r.x)*x/404,r.y+(r.bottom-r.y)*y/504};
+        return new int[]{r.right-r.x,r.bottom-r.y};
     }
     public static void Click(int x,int y){
         Rect r;
         if(!GetWindowRect(Editor(),out r))throw new Exception("No rectangle");
-        SetCursorPos(r.x+(r.right-r.x)*x/404,r.y+(r.bottom-r.y)*y/504);
+        SetCursorPos(r.x+(r.right-r.x)*x/Width,r.y+(r.bottom-r.y)*y/Height);
         Thread.Sleep(70);
         mouse_event(2,0,0,0,UIntPtr.Zero);
         Thread.Sleep(55);
@@ -163,7 +165,6 @@ public static class GlassKeyReview {
 }
 '@
 }
-if($LoadControlsOnly){return}
 $dir=Join-Path $env:TEMP ('keys-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $dir
 Copy-Item "$PortableDir\ImeSolo.exe" $dir
@@ -193,6 +194,7 @@ try {
     [GlassKeyReview]::Start($app.Id)
     Start-Sleep -Milliseconds 500
     [GlassKeyReview]::Open($false)
+    $size=[GlassKeyReview]::PanelSize()
     Shot '01-default'
     [GlassKeyReview]::Click(285,106)
     Shot '02-listen'
@@ -209,11 +211,11 @@ try {
     [GlassKeyReview]::Chord(0x7b,0)
     Shot '05-reserved'
     Check-Binding 369
-    [GlassKeyReview]::Click(340,461)
+    [GlassKeyReview]::Click(326,408)
     Shot '06-test'
     [GlassKeyReview]::Chord(0x71,1)
     Shot '07-received'
-    [GlassKeyReview]::Click(340,461)
+    [GlassKeyReview]::Click(326,408)
     [GlassKeyReview]::Click(285,106)
     [GlassKeyReview]::Chord(0x57,6)
     Shot '08-ctrl-shift-w'
@@ -226,7 +228,7 @@ try {
     Shot '15-hud-off'
     $native=Test-Path "$pwd/observations/vendor.json"
     if ($native){
-        [GlassKeyReview]::Click(335,405)
+        [GlassKeyReview]::Click(340,350)
         Check-Option RightClickOriginal 0
         Shot '16-route-off'
     }
@@ -238,13 +240,13 @@ try {
     [GlassKeyReview]::Click(335,226)
     Check-Option ShowHud 1
     if ($native){
-        [GlassKeyReview]::Click(335,405)
+        [GlassKeyReview]::Click(340,350)
         Check-Option RightClickOriginal 1
     }
     Shot '18-settings-restored'
     if($native){
         if(Get-Process iFlyIMEConfig -ErrorAction Ignore){throw 'Unexpected settings before test'}
-        [GlassKeyReview]::Click(335,345)
+        [GlassKeyReview]::Click(350,291)
         $end=[DateTime]::UtcNow.AddSeconds(10)
         do {
             Start-Sleep -Milliseconds 200
@@ -264,7 +266,14 @@ try {
         [GlassKeyReview]::Click(360,42)
     }
     Check-Binding 1623
-    [ordered]@{pass=$true; conflict=$reserved; preserved=369; saved=1623;
+    [GlassKeyReview]::Open($true)
+    $labels=[GlassKeyReview]::MenuLabels()
+    Shot '10-menu'
+    if($native){
+        if(![GlassKeyReview]::Submenu()){throw 'Native submenu missing'}
+        Shot '11-ifly'
+    }
+    [ordered]@{pass=$true; panelPixels=$size; menu=$labels; conflict=$reserved; preserved=369; saved=1623;
         panel='B'; hudToggle=$true; routeToggle=$native; originalOpenedAlone=$native;
         exeSHA256=(Get-FileHash "$dir\ImeSolo.exe").Hash
     } | ConvertTo-Json | Set-Content "$pwd\observations\shortcuts.json" -Encoding utf8
@@ -275,31 +284,6 @@ try {
     & "$PSScriptRoot/snapshot.ps1" 'hot-error'
 } finally {
     if($app -and !$app.HasExited){
-        try {
-            if($null -ne (Get-Process -Id $app.Id -ErrorAction SilentlyContinue)){
-                [GlassKeyReview]::Open($true)
-                Shot '10-menu'
-                if($env:REVIEW_AI -eq '1'){
-                    [GlassKeyReview]::MenuClick(8)
-                    [GlassKeyReview]::Open($true)
-                    Shot '12-ai-loading'
-                    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-                    $until=[DateTime]::UtcNow.AddSeconds(120)
-                    while([DateTime]::UtcNow -lt $until -and [IO.File]::ReadAllText("$dir\ImeSolo.ini") -notmatch 'Polish=1'){
-                        Start-Sleep -Seconds 1
-                    }
-                    [GlassKeyReview]::Open($true)
-                    Shot '13-ai-on'
-                    if([IO.File]::ReadAllText("$dir\ImeSolo.ini") -match 'Polish=1'){
-                        [GlassKeyReview]::MenuClick(8)
-                        [GlassKeyReview]::Open($true)
-                        Shot '14-ai-off'
-                        Write-Host "KEYS AI on→off $([IO.File]::ReadAllText("$dir\ImeSolo.ini") -match 'Polish=0')"
-                    }
-                }
-                if([GlassKeyReview]::Submenu()){Shot '11-ifly'}else{Write-Warning 'KEYS native menu missing'}
-            }
-        } catch {Write-Warning "KEYS menu $($_.Exception.Message)"}
         [GlassKeyReview]::Close()
         if(!$app.WaitForExit(2000)){$app.Kill();$null=$app.WaitForExit(3000)}
     }

@@ -101,6 +101,13 @@ try {
             $r.runtimeHashes[$path] = Get-Sum $file.FullName
         }
         if ($r.runtimeHashes.Count -ne 15) { throw 'Wrong number of runtime files' }
+        foreach ($option in '--install-polish','--test-polish') {
+            $retired = Invoke-Child $app @($option) $option.Substring(2)
+            if ($retired.code -ne 2 -or $retired.stdout.Trim() -or (Test-Path "$dir/ai") -or (Test-Path "$dir/ImeSolo-AI.log")) {
+                throw "Removed command still accepted: $option"
+            }
+        }
+        $r.retiredCommandsRejected = $true
         $wav = Join-Path $tmp 'sample.wav'
         if (Test-Path (Join-Path $root 'speech.wav')) {
             Copy-Item (Join-Path $root 'speech.wav') $wav

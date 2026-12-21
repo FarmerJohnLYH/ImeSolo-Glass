@@ -10,9 +10,7 @@ $null=New-Item -ItemType Directory -Force -Path observations
 if(!(Test-Path 'pack/ImeSolo/ImeSolo.exe')){throw 'Stage portable in pack/ImeSolo first'}
 if($Suite -eq 'route'){ & "$PSScriptRoot/route-standalone.ps1" }
 if($Suite -eq 'lex'){ & "$PSScriptRoot/lex.ps1"; return }
-if($Suite -eq 'legacy'){
-    $aiJob=Start-Job -FilePath "$PSScriptRoot/polish.ps1" -WorkingDirectory $pwd
-} else {
+if($Suite -ne 'legacy'){
     if(!(Test-Path './Glass.exe') -and !(Test-Path './build/Glass.exe')){throw 'Missing Glass.exe'}
     $env:CHECK_INSTALLED='1'
     $env:ORB_ENGLISH='0'
@@ -144,4 +142,3 @@ if($Suite -in 'legacy','extra'){
      } catch { Write-Warning "RESULT $name FAIL $($_.Exception.Message)" }
     }
 }
-if($Suite -eq 'legacy'){Receive-Job $aiJob -Wait -AutoRemoveJob}

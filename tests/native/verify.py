@@ -205,6 +205,8 @@ def verify_trace(o, expected, suite):
 
 def dictation(folder, suite, name, d):
     flags(d, "pass desktopInteractive")
+    if suite == "two" and name.endswith("-en") and d.get("version") == "1.8.0":
+        flags(d, "legacyIgnored")
     parts = name.split("-")
     app = parts[1] if parts[0] == "Web" else parts[0]
     require(PureWindowsPath(d["editor"]).stem.lower() == EXE.get(app, app).lower(), "wrong executable")

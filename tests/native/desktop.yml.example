@@ -5,7 +5,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [two, extra, rapid, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more, selfcheck, route, cloud, lex, display, ssh, dual, ai, panel, bundle]
+        options: [two, extra, rapid, stress, long, orb, shortcuts, editors, classic, web, firefox, office, more, selfcheck, route, cloud, lex, display, ssh, dual]
         required: true
       runtime_tag:
         description: Use the bundle in the code tree, or an existing private release tag
@@ -45,7 +45,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          lfs: ${{ inputs.suite == 'bundle' }}
       - uses: actions/download-artifact@v4
         with:
           name: desktop-candidate
@@ -57,42 +56,27 @@ jobs:
           TAG: ${{ inputs.runtime_tag }}
         run: |
           if ($env:TAG -eq 'code') {
-            $bundle='portable/ImeSolo-1.6.1-Full-Portable.zip'
-            if ((Get-FileHash $bundle).Hash -ne 'd4dd44f5aaaa0e57c5efb9e826427a5bc8ce05ffd64a88eaeb37e74d840cb3f1') {throw 'Unexpected bundle'}
+            $bundle='portable/ImeSolo-1.8.0-Portable.zip'
+            if ((Get-FileHash $bundle).Hash -ne '6f9b5ebd810082c442cf10bd17bf6d6ccaaa32ac5b7a8f22864c51ca3f4bf52f') {throw 'Unexpected bundle'}
             Copy-Item $bundle package.zip
           } else {
             if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') {throw 'Bad tag'}
-            gh release download $env:TAG -p '*Full-Portable.zip' -O package.zip
+            gh release download $env:TAG -p "ImeSolo-$($env:TAG.Substring(1))-Portable.zip" -O package.zip
             if ($LASTEXITCODE) {throw 'Missing portable runtime'}
           }
           Expand-Archive package.zip .\pack
-          if ($env:SUITE -in 'ai','panel') {
-            if ($env:TAG -ne 'code') {throw 'AI baseline requires the pinned 1.6.1 package'}
-            $null=New-Item -ItemType Directory -Force observations
-            ./tests/native/ai-baseline.ps1
-          }
-          if ($env:SUITE -ne 'ai') {
-            Copy-Item build/ImeSolo.exe pack/ImeSolo/ImeSolo.exe -Force
-          }
+          Copy-Item build/ImeSolo.exe pack/ImeSolo/ImeSolo.exe -Force
           Copy-Item build/Glass.exe .\Glass.exe
       - name: Collect evidence and check results
         shell: pwsh
         run: |
-          if ($env:SUITE -eq 'bundle') {
-            ./tests/native/ai-bundle.ps1
-            exit 0
-          } elseif ($env:SUITE -eq 'ai') {
-            ./tests/native/ai-install-check.ps1
-            python -B tests/native/ai-verify.py observations build/ImeSolo.exe
-          } elseif ($env:SUITE -eq 'panel') {
-            ./tests/native/panel-ai.ps1
-            python -B tests/native/panel-verify.py --ai-only observations build/ImeSolo.exe
-          } elseif ($env:SUITE -eq 'selfcheck') {
+          if ($env:SUITE -eq 'selfcheck') {
             ./tests/native/selfcheck.ps1
             python tests/native/verify-selfcheck.py observations build/ImeSolo.exe build/Glass.exe package.zip
           } else {
             ./tests/native/matrix.ps1 -Suite $env:SUITE
             switch ($env:SUITE) {
+              'shortcuts' { python -B tests/native/panel-verify.py observations build/ImeSolo.exe }
               'route'   { python -B tests/native/route-verify.py observations build/ImeSolo.exe }
               'cloud'   { python -B tests/native/cloud-verify.py observations }
               'lex'     { python -B tests/native/lex-verify.py observations }

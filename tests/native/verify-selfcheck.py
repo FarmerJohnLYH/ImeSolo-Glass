@@ -21,6 +21,8 @@ w = r["checks"]["ui"]
 assertions = [row for row in log("ui").splitlines() if row.startswith("OK ")]
 require(w["pass"] is True and w["exitCode"] == 0 and w["passedAssertions"] == assertions and len(set(assertions)) == 20 and "failures=0" in log("ui"), "UI")
 p = r["checks"]["portable"]
+if r["version"] == "1.8.0":
+    require(p["retiredCommandsRejected"] is True, "retired commands")
 require(p["pass"] is True and p["exitCode"] == 0 and p["transcript"] == '立法机关采纳了第二种意见。' and p["transcript"] in log("decode"), "decode")
 require(p["audioSHA256"] == "aacdc76fc8b37bc2bdd1c05a4bfd42a5ac3333a53c06088abe9814fb1e5e0912", "audio SHA-256")
 require(p["invalidExit"] == p["corruptExit"] == 1 and '组件校验失败' in p['corruptMessage'] and '组件校验失败' in log('integrity') and log('invalid').strip(), "malformed WAV / DLL")

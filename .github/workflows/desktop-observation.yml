@@ -1,41 +1,101 @@
-name: Desktop observations
+name: ImeSolo portable regression
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Portable release tag
-        default: 'v1.5.0'
-        required: true
+      suite:
+        type: choice
+        description: Run on isolated Windows desktops
+        options: [release, two, shortcuts, route, long, selfcheck, extra, rapid, stress, editors, classic, web, firefox, office, more]
+        default: release
 permissions:
   contents: read
+env:
+  PYTHONUTF8: '1'
+  ARCHIVE: ImeSolo-1.8.0-Portable.zip
 jobs:
-  observe:
-    runs-on: windows-2022
-    timeout-minutes: 13
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Collect desktop observations
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TEST_TAG: ${{ inputs.tag }}
+      - name: Check portable payload and unit tests
         run: |
-          try {
-            if ($env:TEST_TAG -notmatch '^v\d+\.\d+\.\d+$') {throw 'Bad release'}
-            gh release download $env:TEST_TAG -p '*Full-Portable.zip' -O package.zip
-            if($LASTEXITCODE){throw 'No portable file'}
-            Remove-Item Env:GH_TOKEN
-            Expand-Archive package.zip .\pack
-            if(Test-Path candidate.exe){ Copy-Item candidate.exe pack/ImeSolo/ImeSolo.exe -Force }
-            ./tests/native/observe.ps1
-          } catch {Write-Warning "DIAG $($_.Exception.Message) $($_.ScriptStackTrace)"}
-          exit 0
+          python3 tools/portable.py --check
+          bash test.sh
+          python3 -B tests/native/test_verify.py
+          python3 -B tests/native/route-tests.py
+      - name: Build from source and compile Windows probes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-i686-posix
+          bash tests/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probes
+          path: |
+            build/UI.exe
+            build/UpdateTest.exe
+          retention-days: 1
+          if-no-files-found: error
+  windows:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.suite == 'release' && '["selfcheck","two","shortcuts","route","long"]' || format('["{0}"]', inputs.suite)) }}
+    runs-on: windows-2022
+    timeout-minutes: 22
+    env:
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.suite == 'selfcheck'
+        with:
+          name: probes
+          path: build
+      - name: Stage exact release binary and runtime
+        shell: pwsh
+        run: |
+          $sha=(Get-FileHash -LiteralPath "portable/$env:ARCHIVE").Hash
+          if ("$sha  $env:ARCHIVE" -notin (Get-Content portable/SHA256SUMS)) { throw "Archive mismatch" }
+          Expand-Archive -LiteralPath "portable/$env:ARCHIVE" -DestinationPath pack
+          $null=New-Item -ItemType Directory -Force build
+          Copy-Item pack/ImeSolo/*.exe build/
+          Copy-Item build/Glass.exe .
+          if ((Get-Item build/ImeSolo.exe).VersionInfo.FileVersion -ne '1.8.0') { throw "Wrong build" }
+          Get-FileHash build/ImeSolo.exe | Format-List
+      - name: Verify on native Windows
+        shell: pwsh
+        run: |
+          if ($env:SUITE -eq 'selfcheck') {
+            ./tests/native/selfcheck.ps1
+            python -B tests/native/verify-selfcheck.py observations build/ImeSolo.exe build/Glass.exe "portable/$env:ARCHIVE"
+            if ($LASTEXITCODE) { throw 'Failed Windows probes' }
+            ./tests/native/signatures.ps1
+          } else {
+            ./tests/native/matrix.ps1 -Suite $env:SUITE
+            switch ($env:SUITE) {
+              'route'     { python -B tests/native/route-verify.py observations build/ImeSolo.exe }
+              'shortcuts' { python -B tests/native/panel-verify.py observations build/ImeSolo.exe }
+              default     { python -B tests/native/verify.py $env:SUITE observations }
+            }
+            if ($LASTEXITCODE) { throw 'Desktop verification failed' }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: desktop-observations
-          path: observations/
-          if-no-files-found: warn
+          name: observations-${{ matrix.suite }}
+          path: |
+            observations/*.json
+            observations/*.txt
+            observations/*.png
+            !observations/*account*
+            !observations/*login*
+            !observations/*qr*
           retention-days: 3
+          if-no-files-found: warn

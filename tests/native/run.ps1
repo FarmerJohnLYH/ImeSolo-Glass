@@ -55,7 +55,12 @@ try {
     Copy-Item -LiteralPath (Join-Path $PortableDir 'runtime') -Destination $tmp -Recurse
     $info.exeSHA256=(Get-FileHash -LiteralPath $exe).Hash
     $info.version=[Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
-    Set-Content -LiteralPath (Join-Path $tmp 'ImeSolo.ini') -Value "[Keys]`r`nShortcut=369" -Encoding Ascii
+    # English rounds also exercise an upgrade with the retired switch still on.
+    $ini=Join-Path $tmp 'ImeSolo.ini'
+    $config="[Keys]`r`nShortcut=369`r`n"
+    $upgraded=$env:ORB_ENGLISH -eq '1'
+    if($upgraded){$config+="[Features]`r`nPolish=1`r`n"}
+    [IO.File]::WriteAllText($ini,$config,[Text.Encoding]::ASCII)
     $app=Start-Process $exe -WorkingDirectory $tmp -PassThru
     Start-Sleep -Seconds 2
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
@@ -98,6 +103,10 @@ try {
     $desk.Run($doc,$Wav,$Repeats,$info.expected,$app.Id)
     $info.bundledEngine=& "$PSScriptRoot/runtime.ps1" $app.Id $tmp
     if($app.HasExited){throw "ImeSolo exited $($app.ExitCode)"}
+    if($upgraded){
+        $info.legacyIgnored=[IO.File]::ReadAllText($ini) -ceq $config -and !(Test-Path "$tmp/ai") -and !(Test-Path "$tmp/ImeSolo-AI.log")
+        if(!$info.legacyIgnored){throw 'Legacy setting changed or retired component created files'}
+    }
     $info.pass=$true
 } catch {
     $info.error=$_.Exception.GetBaseException().Message

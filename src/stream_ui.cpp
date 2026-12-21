@@ -10,33 +10,18 @@
 #include "orb.hpp"
 #include "delivery.hpp"
 #include "update.hpp"
-#include "polish.hpp"
 #include <shellapi.h>
 
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, aiToggle, copyAi, stockVoice, toggleOriginal, shortcutTest };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest };
 
 class App {
     update::Manager updates;
-    polish::Manager ai;
-    std::wstring aiStatus;
-    bool awaitAI=false;
-    void startAI(){
-        if(!awaitAI||stream.waiting)return;
-        awaitAI=false;
-        ai.start(hud.hwnd,last,stream.live.target,stream.live.active&&stream.live.shown==last);
-        if(ai.job)aiStatus=L"整理中…";
-    }
-    static constexpr UINT_PTR installProgress=12;
     bool showHud=true;
     void syncPanel(){
-        const bool installing=ai.job&&ai.job->setup;
-        auto note=installing?ai.progress():aiStatus;
-        if(!installing&&note.empty()&&!ai.enabled&&!polish::installed())
-            note=L"首次开启需下载约 625 MiB";
-        keys.panelState(showHud,ai.enabled,installing,!ifly::folder().empty(),originalSettings(),note);
+        keys.panelState(showHud,!ifly::folder().empty(),originalSettings());
     }
     void toggleHud(){
         const auto& path=keys.settingsPath();
@@ -47,16 +32,6 @@ class App {
             return;
         }
         showHud=value;
-    }
-    bool switchAI(bool enabled){
-        ai.stop();
-        aiStatus.clear();
-        if(!ai.save(enabled)){
-            aiStatus=L"设置未保存，请检查目录权限";
-            if(!recording)notify(aiStatus);
-            return false;
-        }
-        return true;
     }
     Hotkeys keys;
     status::Icons icons;
@@ -154,7 +129,6 @@ class App {
         if(recording)AppendMenuW(m, finishing?MF_GRAYED:MF_ENABLED,local,(L"结束听写\\t"+keys.label()).c_str());
         AppendMenuW(m, recording ? MF_ENABLED : MF_GRAYED, discard, L"取消离线听写\tEsc");
         AppendMenuW(m, last.empty() ? MF_GRAYED : MF_ENABLED, copyLast, L"复制上次离线结果");
-        if(!ai.output.empty())AppendMenuW(m,MF_ENABLED,copyAi,L"复制润色结果");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         bool installed=!ifly::folder().empty();
         AppendMenuW(m,flags,shortcuts,L"增强设置…");
@@ -165,11 +139,6 @@ class App {
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
         if(installed)AppendMenuW(m,flags,stockVoice,L"讯飞原版语音输入");
         ifly::add(m,flags);
-        std::wstring aiLabel=L"AI 润色";
-        if(ai.job&&ai.job->setup)aiLabel+=L" · "+ai.progress();
-        else if(!aiStatus.empty())aiLabel+=L" · "+aiStatus;
-        else if(!ai.enabled&&!polish::installed())aiLabel+=L"（首次下载 625 MB）";
-        AppendMenuW(m,flags|(ai.enabled?MF_CHECKED:0)|(ai.job&&ai.job->setup?MF_GRAYED:0),aiToggle,aiLabel.c_str());
         AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
                     updates.ready?L"已更新，重启生效":updates.busy?L"正在检查更新…":L"检查更新");
         AppendMenuW(m, 0, exitApp, L"退出 ImeSolo");
@@ -201,19 +170,6 @@ class App {
             }
             return;
         }
-        if(id==copyAi){
-            if(copyText(hud.hwnd,ai.output))notify(L"已复制润色结果");
-            return;
-        }
-        if(id==aiToggle&&!recording&&!(ai.job&&ai.job->setup)){
-            if(ai.enabled)switchAI(false);
-            else if(!ai.job){
-                aiStatus=L"正在检查组件…";
-                ai.download(hud.hwnd);
-                SetTimer(hud.hwnd,installProgress,400,nullptr);
-            }
-            return;
-        }
         if(id==checkUpdate){updates.start(hud.hwnd,true);return;}
         if (id == exitApp) {
             DestroyWindow(hud.hwnd);
@@ -238,8 +194,6 @@ class App {
             syncPanel();
             if (!(id==shortcutTest?keys.showTest():keys.show())) notify(L"无法打开增强设置");
         } else if (id == local) {
-            awaitAI=false;ai.stop();
-            if(!ai.job)aiStatus.clear();
             resetPending();
             stream.begin();
             worker.begin(hud.hwnd,stream.live.target.native);
@@ -273,10 +227,7 @@ class App {
             return;
         }
         last = std::move(s);
-        ai.output.clear();
         deliver(last,true);
-        awaitAI=ai.enabled;
-        startAI();
         hide();
     }
   public:
@@ -301,7 +252,6 @@ class App {
             if(!keys.editing()||recording)return 0;
             switch(wp){
                 case Hotkeys::toggleHud:toggleHud();break;
-                case Hotkeys::toggleAi:command(aiToggle);break;
                 case Hotkeys::toggleRoute:toggleSettings();break;
                 case Hotkeys::openOriginal:
                     keys.closePanel();
@@ -315,33 +265,6 @@ class App {
         case Worker::level:
             if (recording && !finishing) {if(showHud)hud.meter(int(wp));orb.meter(int(wp));}
             return 0;
-        case polish::completed:{
-            auto j=ai.job;
-            if(!j||!j->done)return 0;
-            ai.job.reset();
-            if(j->setup){
-                KillTimer(w,installProgress);
-                if(!j->code){
-                    if(switchAI(true)&&!recording&&!keys.editing())notify(L"离线 AI 润色已开启");
-                }else{
-                    aiStatus=polish::message(j->code);
-                    if(!recording)hud.show(L"AI 润色安装失败",L"错误 "+std::to_wstring(j->code),aiStatus,6500);
-                }
-                if(keys.editing())syncPanel();
-                return 0;
-            }
-            if(j->cancel||!ai.enabled||recording)return 0;
-            ai.output=std::move(j->result);
-            if(ai.output.empty()){aiStatus=L"润色失败，保留原文";if(keys.editing())syncPanel();return 0;}
-            if(ai.output==last){aiStatus=L"已保留原文";if(keys.editing())syncPanel();return 0;}
-            LASTINPUTINFO li{sizeof li,0};
-            if(j->tick&&stream.live.target.native&&stream.live.shown==last&&
-               GetLastInputInfo(&li)&&li.dwTime==j->tick&&!Target::modified())
-                j->applied=stream.live.apply(ai.output);
-            aiStatus=j->applied?L"已润色":L"可复制润色结果";
-            if(keys.editing())syncPanel();
-            return 0;
-        }
         case update::finished:{
             if(!updates.pending||wp>update::Locked||updates.pending->result!=int(wp))return 0;
             auto result=update::Result(wp);
@@ -402,11 +325,6 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
-            if(wp==installProgress){
-                if(!ai.job||!ai.job->setup)KillTimer(w,installProgress);
-                else if(keys.editing())syncPanel();
-                return 0;
-            }
             if(wp==releaseEscId){releaseEsc();return 0;}
             if(wp==update::timer){
                 if(!recording&&!keys.editing()){
@@ -421,7 +339,6 @@ class App {
                     stream.retry();
                     if(!stream.waiting)resetPending();
                 }
-                startAI();
                 return 0;
             }
             if (wp == 1) {
@@ -499,22 +416,8 @@ int decodeFile(const wchar_t* path) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     int argc=0;
     LPWSTR* args=CommandLineToArgvW(GetCommandLineW(),&argc);
-    if(args&&argc==2&&!wcscmp(args[1],L"--install-polish")){
-        LocalFree(args);
-        try{return int(polish::install());}catch(...){return 1;}
-    }
-    if(args&&argc==2&&!wcscmp(args[1],L"--test-polish")){
-        LocalFree(args);
-        try{
-            std::atomic<bool> cancel{false};
-            auto s=polish::infer(L"我觉得我觉得你再去把这个问题就是说稍微的再优化一下。",cancel);
-            auto bytes=utf8(s);DWORD n=0;
-            WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),bytes.data(),DWORD(bytes.size()),&n,nullptr);
-            return s.empty()?1:0;
-        }catch(...){return 2;}
-    }
-    if (args && argc>1 && !wcscmp(args[1],L"--transcribe")) {
-        int status=argc==3?decodeFile(args[2]):2;
+    if (args && argc>1) {
+        const int status=argc==3 && !wcscmp(args[1],L"--transcribe") ? decodeFile(args[2]) : 2;
         LocalFree(args);
         return status;
     }

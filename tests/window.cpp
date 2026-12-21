@@ -70,20 +70,19 @@ struct KeyProbe {
                 ++failed;
             }
         };
-        keys.panelState(true,false,false,true,true);
+        static_assert(Hotkeys::count==6 && Hotkeys::height==449);
+        keys.panelState(true,true,true);
         snapshot(keys.surface,"idle.raw");
-        panelAction(335,226,Hotkeys::toggleHud);
-        panelAction(335,280,Hotkeys::toggleAi);
-        panelAction(335,345,Hotkeys::openOriginal);
-        panelAction(335,405,Hotkeys::toggleRoute);
-        keys.panelState(false,false,true,false,false,L"正在下载 50%");
-        panelAction(335,280,-1); // no duplicate model downloads
-        panelAction(335,345,-1); // disabled without original client
-        panelAction(335,405,-1);
-        snapshot(keys.surface,"progress.raw");
-        keys.panelState(true,true,false,true,false);
-        snapshot(keys.surface,"ai-enabled.raw");
-        keys.panelState(true,false,false,true,true);
+        panelAction(335,225,Hotkeys::toggleHud);
+        panelAction(335,291,Hotkeys::openOriginal);
+        panelAction(335,350,Hotkeys::toggleRoute);
+        keys.panelState(false,false,false);
+        panelAction(335,291,-1); // unavailable without the original client
+        panelAction(335,350,-1);
+        snapshot(keys.surface,"standalone.raw");
+        keys.panelState(true,true,false);
+        snapshot(keys.surface,"enhanced.raw");
+        keys.panelState(true,true,true);
         printf("PANEL events verified, cumulative failures=%d\n",failed);
         bool occupied=RegisterHotKey(parent,99,MOD_CONTROL|MOD_SHIFT,'Y');
         check(occupied,"reserve Ctrl Shift Y");
@@ -98,7 +97,7 @@ struct KeyProbe {
         WORD k=MAKEWORD('W',MOD_CONTROL|MOD_SHIFT);
         check(keys.current==k&&keys.label()==L"Ctrl + Shift + W","capture Ctrl Shift W");
         snapshot(keys.surface,"saved.raw");
-        press(340,461);
+        press(340,408);
         check(keys.testing&&keys.dispatch(k,MAKELPARAM(HIBYTE(k),LOBYTE(k)))==0&&keys.hit==1,"test without mic");
         press(360,42);pump(100);check(!keys.editing(),"close button");keys.stop();
         Hotkeys restored;

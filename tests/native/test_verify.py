@@ -109,6 +109,18 @@ class ValidatorSelfTest(unittest.TestCase):
                 verify.dictation(self.folder, "hud-hidden", name, data)
             obs[key] = 0
 
+    def test_upgrade_ignores_legacy_switch(self):
+        self.seed()
+        for app in ("Code", "Kiro"):
+            name = app + "-en"
+            data = dict(synthetic_editor(app, True), version="1.8.0")
+            self.write(name, data)
+            self.check(False)
+            self.write(name, dict(data, legacyIgnored=False))
+            self.check(False)
+            self.write(name, dict(data, legacyIgnored=True))
+            self.check(True)
+
     def test_absent_reports(self):
         for suite in verify.SUITES:
             with self.subTest(suite=suite):

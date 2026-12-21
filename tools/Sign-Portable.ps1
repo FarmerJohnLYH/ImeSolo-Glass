@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Sign')][uri]$TimestampUrl,
     [Parameter(Mandatory,ParameterSetName='Verify')][switch]$VerifyOnly,
     [string]$PortableDir=(Join-Path $PSScriptRoot '../portable'),
-    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='1.7.0',
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version='1.8.0',
     [string]$OutputDir=(Join-Path $PSScriptRoot '../build/signed')
 )
 Set-StrictMode -Version Latest
@@ -14,7 +14,7 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $names=@('ImeSolo.exe','Glass.exe')
 $update='ImeSolo-3.0.1756.exe'
-$archives=@("ImeSolo-$Version-Portable.zip","ImeSolo-$Version-Portable-with-AI.zip")
+$archives=@("ImeSolo-$Version-Portable.zip")
 $base=(Resolve-Path -LiteralPath $PortableDir).ProviderPath
 $final=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
 
@@ -25,7 +25,7 @@ $null=[IO.Directory]::CreateDirectory($work)
 try {
     if($VerifyOnly){
         Confirm-Set $final $work
-        Write-Output 'Both portable archives and updater have matching timestamped signatures.'
+        Write-Output 'Portable archive and updater have matching timestamped signatures.'
         return
     }
     if(!$TimestampUrl.IsAbsoluteUri -or $TimestampUrl.Scheme -ne 'https' -or $TimestampUrl.UserInfo){throw 'Use an HTTPS RFC 3161 timestamp URL'}
