@@ -40,9 +40,18 @@ function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[sw
         if(!$Denied){$desk.OpenAudio()}
         $record.stage='start-ime'
         $app=if($client -eq 8192){[LevelCheck]::Medium($exe,'')}else{Start-Process $exe -WorkingDirectory $tmp -PassThru}
-        for($i=0;$i -lt 80 -and [LevelCheck]::TrayPid() -ne $app.Id -and !$app.HasExited;$i++){Start-Sleep -Milliseconds 100}
-        if($app.HasExited -or [LevelCheck]::TrayPid() -ne $app.Id){throw 'Expected tray not found'}
         $record.clientRid=[LevelCheck]::Integrity($app.Id)
+        for($i=0;$i -lt 80 -and [LevelCheck]::TrayPid() -ne $app.Id -and !$app.HasExited;$i++){Start-Sleep -Milliseconds 100}
+        if($app.HasExited){
+            $record.exitCode=$app.ExitCode
+            throw 'ImeSolo exited before registering the tray'
+        }
+        if([LevelCheck]::TrayPid() -ne $app.Id){
+            $app.Refresh()
+            $record.hasErrorDialog=($app.MainWindowHandle -ne 0 -and $app.MainWindowTitle -ceq 'ImeSolo')
+            $record.trayPid=[LevelCheck]::TrayPid()
+            throw 'Expected tray not found'
+        }
         $record.stage='start-kiro'
         $argv='--user-data-dir "{0}" --new-window --disable-extensions --disable-gpu --skip-welcome --skip-release-notes "{1}"' -f $profileDir,$doc
         $ide=if($target -eq 8192){[LevelCheck]::Medium($editor,$argv)}else{Start-Process $editor -ArgumentList $argv -PassThru}
@@ -115,6 +124,9 @@ function Run-Level([string]$name,[int]$client,[int]$target,[switch]$Baseline,[sw
 }
 try {
     $report.harnessRid=[LevelCheck]::Integrity($PID)
+    $report.mediumMode='local restricted child at medium integrity, original group ACLs'
+    $shellId=[LevelCheck]::ShellPid()
+    if($shellId){$report.shellRid=[LevelCheck]::Integrity($shellId)}
     if($report.harnessRid -ne 12288){throw 'No high-integrity test desktop. Matrix unavailable.'}
     $wav=(Resolve-Path speech.wav).Path
     $report.wav=(Get-FileHash $wav).Hash

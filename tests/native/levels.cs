@@ -22,7 +22,7 @@ public static class LevelCheck {
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr proc,int access,out IntPtr token);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token,int cls,IntPtr data,int size,out int used);
     [DllImport("advapi32.dll", SetLastError=true)] static extern bool SetTokenInformation(IntPtr token,int cls,ref Group label,int size);
-    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr original, uint flags, int disabledCount,ref Group disabled,
+    [DllImport("advapi32.dll", SetLastError=true)] static extern bool CreateRestrictedToken(IntPtr original, uint flags, int disabledCount,IntPtr disabled,
         int removeCount,IntPtr remove,int restrictCount,IntPtr restrict,out IntPtr result);
     [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool CreateProcessAsUserW(
         IntPtr token,string file,StringBuilder command,IntPtr pa,IntPtr ta,bool inherit,int flags,IntPtr env,string wd,ref Startup si,out Child child);
@@ -38,6 +38,11 @@ public static class LevelCheck {
     }
     public static int ForegroundPid(){
         int pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);return pid;
+    }
+    public static int ShellPid(){
+        var bar=FindWindow("Shell_TrayWnd",null);
+        int pid=0;if(bar!=IntPtr.Zero)GetWindowThreadProcessId(bar,out pid);
+        return pid;
     }
     public static int TrayPid() {
         var owner=FindWindow("ImeSolo.LocalEvaluation.Tray",null);
@@ -66,7 +71,7 @@ public static class LevelCheck {
            !Path.IsPathFullyQualified(app) || (Path.GetFileName(app)!="Kiro.exe" && Path.GetFileName(app)!="ImeSolo.exe"))
             throw new InvalidOperationException("Expected an isolated application fixture");
         IntPtr source=IntPtr.Zero,childToken=IntPtr.Zero;
-        var admin=GCHandle.Alloc(Bytes("S-1-5-32-544"),GCHandleType.Pinned);
+        IntPtr desktop=Marshal.StringToHGlobalUni(@"winsta0\default");
         var label=Bytes("S-1-16-8192");
         var medium=GCHandle.Alloc(label,GCHandleType.Pinned);
         try{
@@ -74,18 +79,22 @@ public static class LevelCheck {
                 // Query, duplicate, assign primary and adjust default on the new token.
                 Require(OpenProcessToken(myself.Handle,0x8B,out source),"Own token");
             }
-            var denyAdmin=new Group{sid=admin.AddrOfPinnedObject()};
-            Require(CreateRestrictedToken(source,1,1,ref denyAdmin,0,IntPtr.Zero,0,IntPtr.Zero,out childToken),"Restrict own token");
+            // Isolate the integrity boundary. Retain the runner’s group ACLs and logon desktop.
+            Require(CreateRestrictedToken(source,1,0,IntPtr.Zero,0,IntPtr.Zero,0,IntPtr.Zero,out childToken),"Restrict own token");
             var target=new Group{sid=medium.AddrOfPinnedObject(),attr=0x20};
             Require(SetTokenInformation(childToken,25,ref target,Marshal.SizeOf<Group>()+label.Length),"Set medium integrity");
-            var si=new Startup{cb=Marshal.SizeOf<Startup>()};
+            var si=new Startup{cb=Marshal.SizeOf<Startup>(),desktop=desktop};
             var command=new StringBuilder("\""+app+"\" "+args);
             Child info;
             Require(CreateProcessAsUserW(childToken,app,command,IntPtr.Zero,IntPtr.Zero,false,0,IntPtr.Zero,Path.GetDirectoryName(app),ref si,out info),"Start medium fixture");
-            try{return Process.GetProcessById(info.pid);}
+            try{
+                var result=Process.GetProcessById(info.pid);
+                _=result.Handle; // retain a handle to read the exit code if startup fails
+                return result;
+            }
             finally{CloseHandle(info.thread);CloseHandle(info.process);}
         }finally{
-            medium.Free();admin.Free();
+            medium.Free();Marshal.FreeHGlobal(desktop);
             if(childToken!=IntPtr.Zero)CloseHandle(childToken);
             if(source!=IntPtr.Zero)CloseHandle(source);
         }

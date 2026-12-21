@@ -30,9 +30,7 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
             $source=$src.Substring(0,$a).Replace('class DictationDesktop','class KiroTerminalDesktop')
             $source=$source.Replace('public void Run(string filename,','public void Run(string windowTag,string filename,')
             $source=$source.Replace('title=Path.GetFileName(filename);','title=windowTag;')
-            # Disable capture at the source, including any implicit chord samples.
-            $source=$source.Replace('readonly bool review = Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";','readonly bool review = false;')
-            if(!$source.Contains('readonly bool review = false;')){throw 'Expected screen capture to be disabled'}
+            $source=Protect-KiroCapture $source
             $source+=@'
         Stage("position");
         Check(File.ReadAllText(doc)=="","stale terminal output");
@@ -43,7 +41,7 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
         Check(File.ReadAllText(doc)=="4","terminal did not receive the positioning marker");
         Stage("start");Chord(0xa4,0x71,120);started=true;
         Delay(1600);
-        Stage("play");long at=clock.ElapsedMilliseconds;
+        BeforeAudio();long at=clock.ElapsedMilliseconds;
         MM(waveOutWrite(outputHandle,header,hdrSize),"waveOutWrite");
         do {
             Delay(40);
@@ -55,6 +53,7 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
             }
             Check(dt<audioMs+5000,"VB-CABLE playback stalled");
         } while((((WaveHeader)Marshal.PtrToStructure(header,typeof(WaveHeader))).flags&1)==0);
+        stockSeen|=StockRunning();
         Delay(200);
         Stage("stop");stopMs=clock.ElapsedMilliseconds-at;
         Chord(0xa4,0x71,120);stopped=true;
@@ -71,6 +70,8 @@ function Invoke-KiroTerminal($desk,$editor,$name,$app,$wav,$file) {
         caret=File.ReadAllText(doc)==body+"7";
         Check(caret,"terminal marker missing or misplaced");
         Check(beforeStop,"no live Mandarin text while speaking");
+        Check(startupFault==null,startupFault);
+        Check(stockSeen,"no iFlyVoice process observed");
         Check(foregroundEvents==0 && focusEvents==0,"foreground or focus event during dictation");
         Stage("pass");
     }

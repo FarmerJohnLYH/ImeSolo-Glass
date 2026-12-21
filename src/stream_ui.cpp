@@ -16,7 +16,7 @@
 namespace {
 constexpr UINT trayMessage = WM_APP + 1;
 constexpr wchar_t className[] = L"ImeSolo.LocalEvaluation.Tray";
-enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest, selectVoice };
+enum { local = 2, discard, copyLast, shortcuts, checkUpdate, exitApp, stockVoice = 10, toggleOriginal, shortcutTest, selectVoice, restartElevated };
 
 class App {
     update::Manager updates;
@@ -132,6 +132,19 @@ class App {
         CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
         return nullptr;
     }
+    void restartAsAdministrator(){
+        // User-invoked only. The existing instance stays alive if UAC is cancelled.
+        wchar_t path[MAX_PATH]{};
+        DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
+        if(!n||n>=MAX_PATH){notify(L"无法获取程序路径");return;}
+        SHELLEXECUTEINFOW launch{};
+        launch.cbSize=sizeof launch;launch.hwnd=hud.hwnd;
+        launch.lpVerb=L"runas";launch.lpFile=path;
+        launch.lpParameters=L"--restart-elevated";
+        launch.nShow=SW_SHOWNORMAL;
+        if(ShellExecuteExW(&launch))DestroyWindow(hud.hwnd);
+        else if(GetLastError()!=ERROR_CANCELLED)notify(L"未能重新启动，原程序继续运行");
+    }
     void menu() {
         auto m = CreatePopupMenu();
         auto flags = recording ? MF_GRAYED : MF_ENABLED;
@@ -154,6 +167,8 @@ class App {
         ifly::add(m,flags);
         AppendMenuW(m, flags|(updates.busy||updates.ready?MF_GRAYED:0),checkUpdate,
                     updates.ready?L"已更新，重启生效":updates.busy?L"正在检查更新…":L"检查更新");
+        if(GetPropW(hud.hwnd,L"ImeSolo.PermissionBlocked"))
+            AppendMenuW(m,flags,restartElevated,L"以管理员身份重新启动…");
         AppendMenuW(m, 0, exitApp, L"退出 ImeSolo");
         POINT pt;
         GetCursorPos(&pt);
@@ -168,6 +183,10 @@ class App {
     void command(int id) {
         if(id==toggleOriginal){
             if(!recording)toggleSettings();
+            return;
+        }
+        if(id==restartElevated){
+            if(!recording&&GetPropW(hud.hwnd,L"ImeSolo.PermissionBlocked"))restartAsAdministrator();
             return;
         }
         if(id==selectVoice){if(!recording)selectNative();return;}
@@ -214,7 +233,7 @@ class App {
             RemovePropW(hud.hwnd,L"ImeSolo.PermissionBlocked");
             if(privilege::higher(target.pid)){
                 SetPropW(hud.hwnd,L"ImeSolo.PermissionBlocked",HANDLE(UINT_PTR(target.pid)));
-                notify(L"目标权限更高，请以普通权限重开目标应用");
+                hud.show(L"应用权限不同",L"",L"请以普通权限重开目标应用，或右击托盘选择管理员重启",7200);
                 return;
             }
             if(!target.accepts()){notify(L"请先把光标放到可输入文字的位置");return;}
@@ -318,7 +337,11 @@ class App {
             tray.hIcon = icons.get(current);
             tray.uCallbackMessage = trayMessage;
             lstrcpyW(tray.szTip, L"ImeSolo");
-            if (!Shell_NotifyIconW(NIM_ADD, &tray)) return -1;
+            if(!Shell_NotifyIconW(NIM_ADD,&tray)){
+                // The shell can start late or run at another integrity level.
+                // Keep the registered shortcut usable and retry without activating a window.
+                SetTimer(w,42,5000,nullptr);
+            }
             orb.start(w);
             if (!keys.start(w)) {
                 hud.show(L"快捷键冲突",keys.label(),L"单击托盘图标重新设置",6000);
@@ -355,6 +378,11 @@ class App {
                 command(shortcuts);
             return 0;
         case WM_TIMER:
+            if(wp==42){
+                if(Shell_NotifyIconW(NIM_ADD,&tray)||Shell_NotifyIconW(NIM_MODIFY,&tray))KillTimer(w,42);
+                else SetTimer(w,42,60000,nullptr);
+                return 0;
+            }
             if(wp==NativeVoice::timer){
                 if(!voice.active())return 0;
                 auto error=voice.tick(w);
@@ -457,7 +485,9 @@ int decodeFile(const wchar_t* path) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     int argc=0;
     LPWSTR* args=CommandLineToArgvW(GetCommandLineW(),&argc);
-    if (args && argc>1) {
+    const bool elevatedRestart=args&&argc==2&&!wcscmp(args[1],L"--restart-elevated")&&
+        privilege::integrity(GetCurrentProcess())>=SECURITY_MANDATORY_HIGH_RID;
+    if (args && argc>1 && !elevatedRestart) {
         const int status=argc==3 && !wcscmp(args[1],L"--transcribe") ? decodeFile(args[2]) : 2;
         LocalFree(args);
         return status;
@@ -465,6 +495,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     if (args) LocalFree(args);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     HANDLE lock = CreateMutexW(nullptr, FALSE, L"Local\\ImeSolo-3.0.1756");
+    for(int i=0;elevatedRestart&&lock&&GetLastError()==ERROR_ALREADY_EXISTS&&i<100;++i){
+        CloseHandle(lock);Sleep(50);
+        lock=CreateMutexW(nullptr,FALSE,L"Local\\ImeSolo-3.0.1756");
+    }
     if (!lock || GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(nullptr, L"ImeSolo 已在运行。若是旧版，请先右击托盘图标退出，再启动离线版。", L"ImeSolo", MB_OK);
         return 0;

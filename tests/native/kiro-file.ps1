@@ -1,3 +1,32 @@
+# Preserve every transient startup focus fault as a failed assertion. Continue
+# collecting evidence only if the test editor is back in focus before playback.
+function Protect-KiroCapture([string]$Source) {
+    $observer=@'
+        if(failure!=null && phase!="start")throw new Exception(failure);
+    }
+    public string startupFault;
+    public bool stockSeen;
+    void BeforeAudio(){
+        startupFault=failure;
+        if(failure!=null){trace.Add("startup fault: "+failure); failure=null;}
+        Stage("play"); Observe(); // fail immediately if focus has not recovered
+        stockSeen=StockRunning();
+    }
+    static bool StockRunning(){
+        foreach(var p in Process.GetProcessesByName("iFlyVoice")){
+            using(p)if(p.SessionId==Process.GetCurrentProcess().SessionId)return true;
+        }
+        return false;
+'@
+    $source=$Source.Replace('        if(failure!=null)throw new Exception(failure);',$observer)
+    $source=$source.Replace('readonly bool review = Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted";','readonly bool review = false;')
+    $source=$source.Replace('if(checkOrb||IsWindowVisible(tray))Capture("04-stop");','// Never capture account screens.')
+    if(!$source.Contains('readonly bool review = false;') -or !$source.Contains('void BeforeAudio()') -or $source.Contains('Capture("04-stop");')){
+        throw 'Unexpected desktop capture adapter layout'
+    }
+    return $source
+}
+
 # Reuse the WinEvent, keyboard, tray and WinMM measurements; sample disk via
 # the isolated WSL share and verify it independently over OpenSSH afterwards.
 function Invoke-KiroFile($editor,$name,$app,$wav,$file) {
@@ -11,15 +40,13 @@ function Invoke-KiroFile($editor,$name,$app,$wav,$file) {
         $b=$src.IndexOf('        Stage("pass");',$a)
         if($a -lt 0 -or $b -lt $a){throw 'Unexpected desktop verifier layout'}
         $prefix=$src.Substring(0,$a).Replace('class DictationDesktop','class KiroFileDesktop')
-        # No screenshots from an account-capable IDE. Property samples stay active.
-        $prefix=$prefix.Replace('if((review||checkOrb)&&phase=="stop"&&hold>=60)','if(phase=="unused")')
+        $prefix=Protect-KiroCapture $prefix
         $source=$prefix+@'
         Stage("position"); Chord(0x11,0x24,25); Chord(0,0x27,25); Delay(320);
         Check(Text()=="AB","document changed before speech");
         Stage("start"); Chord(0xa4,0x71,120); started=true;
         Delay(1700);
-        stockSeen=StockRunning();
-        Stage("play"); long at=clock.ElapsedMilliseconds;
+        BeforeAudio(); long at=clock.ElapsedMilliseconds;
         MM(waveOutWrite(outputHandle,header,hdrSize),"waveOutWrite");
         string seen="AB";
         do {
@@ -51,16 +78,10 @@ function Invoke-KiroFile($editor,$name,$app,$wav,$file) {
         caret=File.ReadAllText(doc)==saved.Insert(saved.Length-1,"7");
         Check(caret,"marker not between speech and B");
         Check(beforeStop,"missing live Mandarin prefix");
+        Check(startupFault==null,startupFault);
         Check(foregroundEvents==0&&focusEvents==0,"focus or foreground event");
         Check(stockSeen,"no iFlyVoice process observed");
         Stage("pass");
-    }
-    public bool stockSeen;
-    static bool StockRunning(){
-        foreach(var p in Process.GetProcessesByName("iFlyVoice")){
-            using(p)if(p.SessionId==Process.GetCurrentProcess().SessionId)return true;
-        }
-        return false;
     }
     static string Words(string s){
         return System.Text.RegularExpressions.Regex.Replace(s,@"[\p{P}\p{Zs}]","");
