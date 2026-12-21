@@ -550,7 +550,16 @@ public sealed class DictationDesktop : IDisposable {
         Capture("05-final");
         Stage("marker");
         Chord(0,0x37,25);Delay(120);Chord(0x11,0x53,25);Delay(500);
-        var marker=Text();trace.Add(clock.ElapsedMilliseconds+" marker "+marker);
+        // A document containing at least the surrounding AB cannot be empty.
+        // Npp sometimes has an exclusive write lock while saving. Retry only
+        // unavailable reads, never type the marker again or accept a mismatch.
+        var marker=Text();
+        for(int i=0;marker.Length==0&&i<40;i++){
+            if(i==0)trace.Add(clock.ElapsedMilliseconds+" marker document temporarily unavailable");
+            Delay(40);
+            marker=Text();
+        }
+        trace.Add(clock.ElapsedMilliseconds+" marker "+marker);
         caret=marker=="A"+expected+"7B";
         Check(caret,"caret not after inserted text");
         Capture("06-caret");
