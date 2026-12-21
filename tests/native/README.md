@@ -1,13 +1,13 @@
 # 讯飞输入法与听写浮窗回归
 
-[1.7.0 历史记录](results/1.7.0-Windows.md) · [1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
+[1.8.0 权限、焦点及远程回归](results/1.8.0-Windows.md) · [1.7.0 历史记录](results/1.7.0-Windows.md) · [1.6.1 评审批注与验证](results/1.6.1-Windows.md) · [1.6.0 原生 Windows 验收记录](results/1.6.0-Windows.md) · [早期版本回归记录](results/2026-12-19.md) · [逐组校验程序](verify.py) · [判定器自测](test_verify.py)
 
 只在一次性、可交互的 GitHub 托管 Windows x64 测试桌面上运行。测试会安装已签名的讯飞输入法 3.0.1756、VB-CABLE 驱动和指定的编辑器，改变此虚拟机的默认输入与麦克风设置，实际发送按键、移动鼠标并截屏。不要在工作机或个人账号下运行。不需要登录讯飞或 Kiro。
 
 ## 复跑
 
-1. 在本仓库中临时将 [desktop.yml.example](desktop.yml.example) 复制到默认分支的 `.github/workflows/desktop-regression.yml`。模板只有手动入口，日常提交不会运行。测试完成可删除临时入口。
-2. 在 Actions 选择 **IME desktop regression → Run workflow**，选择要检查的分支和下表中的一组。每组使用全新桌面。默认校验工作流指定的便携包并提取 runtime，再换成本次从源码构建的程序和外观工具。保留 GitHub 托管运行器的计时和用量限制。
+1. 在 Actions 打开 [ImeSolo portable regression](../../.github/workflows/desktop-observation.yml)，选择 **Run workflow**。选择 `release` 会在七台独立机器上运行 `selfcheck`、`two`、`shortcuts`、`route`、`long`、`extra`、`levels`。也可以单独选组。工作流只接受手动触发。
+2. 发布回归先执行 `python tools/portable.py --check`，校验归档结构并逐字节对照 1.7.0 的 15 个听写运行文件。Linux 从源码编译、运行单元测试并生成辅助测试程序。Windows 解压仓库中的 1.8.0 便携包，实际运行包内程序。若要验证尚未打包的源码或补充用例，可使用 [扩展测试模板](desktop.yml.example)，该模板将解压后的主程序和外观工具换成现场编译的版本。
 3. 下载该次的 observations 压缩包。检查每个 JSON、六阶段 PNG 及下方验收结果。测试前请核对工作流运行的提交、二进制 SHA-256 和软件版本。获取最新版编辑器时版本可能变化，下载、验签、启动或授权界面阻塞均须另记。
 4. 只复查已有证据时，解压到本地，使用 Python 3.10 或更新版运行下列命令。校验器仅用标准库，报告目录须包含同一次运行的 vendor.json、vendor-committed.png、目标 JSON 和截图。失败和缺测的返回值均非零。
 
@@ -31,6 +31,14 @@ if ($LASTEXITCODE) { throw '回归未通过或证据不全' }
 - `shortcuts` 检查 404 × 449 DIP 设置面板、托盘菜单、冲突检测、浮窗开关和原版设置入口。用 `python -B tests/native/panel-verify.py observations build/ImeSolo.exe` 对照实测程序，确认已无润色入口、命令行与模型标记，关闭浮窗后仍能在记事本实时听写。此组还需保留托盘主菜单、子菜单、设置页和记事本的截图。
 - `two` 在 VS Code 和 Kiro 的英文起始轮次中使用旧版开启过润色的配置。通过虚拟麦克风输入中文，核对转写原文、焦点、光标和语言恢复。程序须保留旧配置，不创建润色模型目录或日志。
 - `route` 在旧配置上来回切换右键菜单入口，确认只改动用户选择的项目。
+
+### Windows 权限、原版语音和 Kiro
+
+- `levels` 在当前桌面以受限令牌创建中完整性测试进程，保留测试用户组 ACL。实测前台 Kiro 主窗口所有者和 ImeSolo 的完整性。两边同级时，应在 A 和 B 之间写出两遍原文并保留插入点。中到高时，应先显示明确的非激活提示，无解码器加载、焦点不变、文件不变。高到高用已经处于高完整性的进程测试重启参数，不自动接受 UAC。
+- `baseline` 另外解包固定 SHA 的 1.7.0 比对。若旧版不能在高完整性 Explorer 中创建托盘，不得把启动失败算成已复现的写入失败，该组保持失败。
+- `voice` 在一次性测试机的讯飞原版设置中选择「说话过程中上屏」。只使用公开录音，原版可能联网。全程记录前台及输入焦点事件、鼠标位置、两层原版语音窗的区域、自有浮窗和录音会话。全句允许分句处的句号变逗号，原始文本及标点是否完全一致单列。任何启动期焦点切换都视为失败。
+- `kiro` 测试内置 Remote SSH，要求已连接 Linux 文档及终端。只在一台临时桌面创建 WSL1 Ubuntu、回环 SSH 与临时密钥。独立读取远端文本并核对标记位置。仅当远端标识、焦点、音频前缀、终稿和标记均正确时通过，可运行 `python -B tests/native/kiro-verify.py observations build/ImeSolo.exe` 复核。
+- `kirounc` 供比较。Kiro 直接打开 WSL 共享路径。集成终端使用 Windows OpenSSH 到 Ubuntu 的测试接收端。两路都读回 Linux 文件。此组不覆盖 Kiro 内置的远程扩展，也不覆盖未登录的对话框。
 
 ## 1.6.1 增补用例
 

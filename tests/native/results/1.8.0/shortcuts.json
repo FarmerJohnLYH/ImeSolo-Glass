@@ -1,0 +1,33 @@
+{
+  "pass": true,
+  "panelPixels": [
+    404,
+    449
+  ],
+  "menu": [
+    "就绪",
+    "",
+    "取消离线听写\tEsc",
+    "复制上次离线结果",
+    "",
+    "增强设置…",
+    "讯飞原版设置…",
+    "右击圆钮直接打开原版设置",
+    "测试快捷键",
+    "",
+    "快捷键使用讯飞原版语音（可能联网）",
+    "讯飞原版语音输入",
+    "讯飞输入法",
+    "检查更新",
+    "退出 ImeSolo"
+  ],
+  "conflict": true,
+  "preserved": 369,
+  "saved": 1623,
+  "panel": "B",
+  "voiceToggle": true,
+  "hudToggle": true,
+  "routeToggle": true,
+  "originalOpenedAlone": true,
+  "exeSHA256": "3AF960F7D0F6B36E7691E865346C4FB402613E461C29FEB42F973665FFB42920"
+}
