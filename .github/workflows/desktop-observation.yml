@@ -28,7 +28,12 @@ jobs:
           python3 -B tests/native/route-tests.py
       - name: Build from source and compile Windows probes
         run: |
-          sudo apt-get update
+          # The cross compiler is in Ubuntu. Optional SDK feeds are unrelated to this build.
+          if test -s /etc/apt/sources.list.d/ubuntu.sources; then
+            sudo apt-get -o Dir::Etc::sourceList=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- update
+          else
+            sudo apt-get update
+          fi
           sudo apt-get install -y --no-install-recommends g++-mingw-w64-i686-posix
           bash tests/build-windows.sh
       - uses: actions/upload-artifact@v4
